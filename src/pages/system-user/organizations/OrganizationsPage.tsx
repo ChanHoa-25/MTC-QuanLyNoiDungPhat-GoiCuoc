@@ -42,6 +42,7 @@ import AppStatusTag from "../../../components/common/AppStatusTag";
 import type {
   OrganizationItem,
   ConfirmModalType,
+  TransactionRecord,
 } from "./types/organization.types";
 
 import { INITIAL_ORGS } from "./data/organizations.mock";
@@ -96,6 +97,9 @@ const OrganizationsPage: React.FC = () => {
     subscriptionId: string;
     changeId: string;
   } | null>(null);
+  const [orgTransactions, setOrgTransactions] = useState<TransactionRecord[]>(
+    [],
+  );
 
   const targetId = routeOrgId || searchParams.get("id");
 
@@ -385,19 +389,93 @@ const OrganizationsPage: React.FC = () => {
 
   const fetchPendingPackageChange = useCallback(
     async (orgId: string) => {
+      const orgSubs = subscriptions.filter((s) => s.organizationId === orgId);
       const sub =
-        subscriptions.find(
-          (s) => s.organizationId === orgId && s.status === "Đang hoạt động",
-        ) || subscriptions.find((s) => s.organizationId === orgId);
+        orgSubs.find((s) => s.status === "Đang hoạt động") || orgSubs[0];
 
       if (!sub) {
         setPendingChange(null);
+        setOrgTransactions([]);
         return;
       }
+
+      const handlerName =
+        `${selectedOrg?.representativeLastName || ""} ${selectedOrg?.representativeFirstName || ""}`.trim() ||
+        selectedOrg?.username ||
+        "Quản trị viên";
+      const handlerPhone = selectedOrg?.phone || "—";
+
+      const subRecords: TransactionRecord[] = orgSubs.map((s) => {
+        const pkg = s.packageId
+          ? packagesList.find((p) => p.id === s.packageId)
+          : undefined;
+        const storage = pkg
+          ? `${pkg.maxStorageGB}GB`
+          : s.customStorageGB
+            ? `${s.customStorageGB}GB`
+            : "—";
+        const isSuccess = s.status === "Đang hoạt động";
+
+        return {
+          id: `sub-${s.id}`,
+          time: dayjs(s.createdAt).format("DD/MM/YYYY HH:mm:ss"),
+          storage,
+          validity: `${dayjs(s.startDate).format("DD/MM/YYYY")} - ${dayjs(
+            s.endDate,
+          ).format("DD/MM/YYYY")}`,
+          price: `${new Intl.NumberFormat("vi-VN").format(s.actualPrice)} VND`,
+          handler: handlerName,
+          phone: handlerPhone,
+          status: isSuccess ? "success" : "cancelled",
+          statusLabel: isSuccess ? "Thành công" : s.status,
+          method: "Đăng ký gói",
+        };
+      });
 
       try {
         const res = await subscriptionApi.getPackageChanges(sub.id);
         if (res.success && Array.isArray(res.data)) {
+          const changeRecords: TransactionRecord[] = res.data.map((c) => {
+            const newPkg = c.newPackageId
+              ? packagesList.find((p) => p.id === c.newPackageId)
+              : undefined;
+            const effDate = dayjs(c.effectiveAt);
+            const validity = newPkg
+              ? `${effDate.format("DD/MM/YYYY")} - ${effDate
+                  .add(newPkg.durationMonths || 1, "month")
+                  .format("DD/MM/YYYY")}`
+              : `Từ ${effDate.format("DD/MM/YYYY")}`;
+
+            let storage = "—";
+            if (newPkg) {
+              storage = `${newPkg.maxStorageGB}GB`;
+            } else if (c.customPackageName) {
+              const match = c.customPackageName.match(/(\d+\s*GB)/i);
+              storage = match ? match[1].replace(/\s+/g, "") : c.customPackageName;
+            }
+
+            const statusMap: Record<string, TransactionRecord["status"]> = {
+              "Đã đặt": "pending",
+              "Đã hủy": "cancelled",
+              "Đã áp dụng": "success",
+            };
+
+            return {
+              id: `chg-${c.id}`,
+              time: effDate.format("DD/MM/YYYY HH:mm:ss"),
+              storage,
+              validity,
+              price: `${new Intl.NumberFormat("vi-VN").format(c.amountDue)} VND`,
+              handler: handlerName,
+              phone: handlerPhone,
+              status: statusMap[c.status] ?? "success",
+              statusLabel: c.status,
+              method: c.changeType || "Đổi gói",
+            };
+          });
+
+          setOrgTransactions([...changeRecords, ...subRecords]);
+
           const scheduled = res.data.find((c) => c.status === "Đã đặt");
           if (!scheduled) {
             setPendingChange(null);
@@ -437,12 +515,14 @@ const OrganizationsPage: React.FC = () => {
           });
         } else {
           setPendingChange(null);
+          setOrgTransactions(subRecords);
         }
       } catch {
         setPendingChange(null);
+        setOrgTransactions(subRecords);
       }
     },
-    [subscriptions, packagesList],
+    [subscriptions, packagesList, selectedOrg],
   );
 
   useEffect(() => {
@@ -1245,6 +1325,7 @@ const OrganizationsPage: React.FC = () => {
             }
           }}
           pendingChange={pendingChange}
+          transactions={orgTransactions}
           onCancelPackageChange={(changeId) => {
             if (!pendingChange) return;
             setPendingCancelChange({

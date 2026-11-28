@@ -17,8 +17,6 @@ import type {
   TransactionRecord,
 } from "./types/organization.types";
 
-import { MOCK_TRANSACTIONS } from "./data/organizations.mock";
-
 export interface PendingPackageChangeInfo {
   id: string;
   capacityLabel: string;
@@ -34,6 +32,7 @@ interface Props {
   onRenewPackage?: () => void;
   pendingChange?: PendingPackageChangeInfo | null;
   onCancelPackageChange?: (changeId: string) => void;
+  transactions?: TransactionRecord[];
 }
 
 type TransactionStatusVariant = "green" | "orange" | "blue" | "red";
@@ -111,6 +110,7 @@ const OrganizationDetailPage: React.FC<Props> = ({
   onRenewPackage,
   pendingChange,
   onCancelPackageChange,
+  transactions = [],
 }) => {
   const [dateRange, setDateRange] = useState<DateRangeValue>([null, null]);
   const [keyword, setKeyword] = useState("");
@@ -118,7 +118,7 @@ const OrganizationDetailPage: React.FC<Props> = ({
   const filteredTransactions = useMemo(() => {
     const normalizedKeyword = keyword.trim().toLowerCase();
 
-    return MOCK_TRANSACTIONS.filter((transaction) => {
+    return transactions.filter((transaction) => {
       const searchableText = [
         transaction.time,
         transaction.storage,
@@ -155,7 +155,7 @@ const OrganizationDetailPage: React.FC<Props> = ({
 
       return matchesKeyword && matchesStart && matchesEnd;
     });
-  }, [keyword, dateRange]);
+  }, [transactions, keyword, dateRange]);
 
   return (
     <div className="org-detail-container">
