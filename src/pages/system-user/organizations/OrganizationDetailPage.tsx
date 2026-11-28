@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 import type { DateRangeValue } from "../../../components/common/AppDateRangePicker";
 import dayjs from "dayjs";
+import { FilePlus, PlusCircle, X } from "lucide-react";
 
 import "./OrganizationDetailPage.css";
 
@@ -18,11 +19,21 @@ import type {
 
 import { MOCK_TRANSACTIONS } from "./data/organizations.mock";
 
+export interface PendingPackageChangeInfo {
+  id: string;
+  capacityLabel: string;
+  dateRangeLabel: string;
+  statusLabel: string;
+}
+
 interface Props {
   org: OrganizationItem;
   onBack: () => void;
   onEdit: () => void;
   onChangePackage: () => void;
+  onRenewPackage?: () => void;
+  pendingChange?: PendingPackageChangeInfo | null;
+  onCancelPackageChange?: (changeId: string) => void;
 }
 
 type TransactionStatusVariant = "green" | "orange" | "blue" | "red";
@@ -97,6 +108,9 @@ const OrganizationDetailPage: React.FC<Props> = ({
   onBack,
   onEdit,
   onChangePackage,
+  onRenewPackage,
+  pendingChange,
+  onCancelPackageChange,
 }) => {
   const [dateRange, setDateRange] = useState<DateRangeValue>([null, null]);
   const [keyword, setKeyword] = useState("");
@@ -159,6 +173,20 @@ const OrganizationDetailPage: React.FC<Props> = ({
               <span className="org-detail-label">Tên tổ chức:</span>
               <span className="org-detail-value">{org.name}</span>
             </div>
+
+            {org.taxCode && (
+              <div className="org-detail-info-row">
+                <span className="org-detail-label">Mã số thuế:</span>
+                <span className="org-detail-value">{org.taxCode}</span>
+              </div>
+            )}
+
+            {org.address && (
+              <div className="org-detail-info-row">
+                <span className="org-detail-label">Địa chỉ:</span>
+                <span className="org-detail-value">{org.address}</span>
+              </div>
+            )}
 
             <div className="org-detail-info-row">
               <span className="org-detail-label">Trạng thái:</span>
@@ -238,29 +266,83 @@ const OrganizationDetailPage: React.FC<Props> = ({
 
           <div className="org-package-banner">
             <div className="org-package-box">
-              <span className="org-package-box-gb">3GB</span>
-
-              <div className="org-package-box-info">
-                <span className="org-package-box-date">
-                  25/07/2023 - 25/08/2023
+              <div className="org-package-box-left">
+                <span className="org-package-box-gb">
+                  {org.packageInfo && org.packageInfo !== "Chưa có gói"
+                    ? org.packageInfo.split("/")[0].trim()
+                    : "Chưa có"}
                 </span>
 
-                <div className="org-package-box-tags">
-                  <span className="org-package-tag warning">3 ngày</span>
-                  <span className="org-package-tag danger">
-                    Ngừng kinh doanh
+                <div className="org-package-box-info">
+                  <span className="org-package-box-date">
+                    {org.effectiveDate !== "—" || org.expiryDate !== "—"
+                      ? `${org.effectiveDate} - ${org.expiryDate}`
+                      : "Chưa có thời hạn"}
                   </span>
+
+                  <div className="org-package-box-tags">
+                    <span className="org-package-tag warning">
+                      {org.expiredDays !== "—" && org.expiredDays !== undefined
+                        ? `${org.expiredDays} ngày`
+                        : org.statusLabel || "Còn hạn"}
+                    </span>
+                  </div>
                 </div>
               </div>
+
+              {onRenewPackage && (
+                <button
+                  type="button"
+                  className="org-package-box-action org-package-box-action--white"
+                  onClick={onRenewPackage}
+                  title="Gia hạn gói"
+                  aria-label="Gia hạn gói">
+                  <FilePlus size={20} color="#f04b00" strokeWidth={2} />
+                </button>
+              )}
             </div>
 
-            <button
-              type="button"
-              className="org-detail-add-package"
-              onClick={onChangePackage}
-              aria-label="Thay đổi gói cước">
-              <span className="org-detail-add-package-icon">+</span>
-            </button>
+            {pendingChange ? (
+              <div className="org-package-box org-package-box--pending">
+                <div className="org-package-box-left">
+                  <span className="org-package-box-gb org-package-box-gb--pending">
+                    {pendingChange.capacityLabel}
+                  </span>
+
+                  <div className="org-package-box-info">
+                    <span className="org-package-box-date org-package-box-date--pending">
+                      {pendingChange.dateRangeLabel}
+                    </span>
+
+                    <div className="org-package-box-tags">
+                      <span className="org-package-tag org-package-tag--pending">
+                        {pendingChange.statusLabel}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {onCancelPackageChange && (
+                  <button
+                    type="button"
+                    className="org-package-box-action org-package-box-action--orange"
+                    onClick={() => onCancelPackageChange(pendingChange.id)}
+                    title="Hủy thay đổi gói cước"
+                    aria-label="Hủy thay đổi gói cước">
+                    <X size={20} color="#ffffff" strokeWidth={2.2} />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="org-detail-add-package"
+                onClick={onChangePackage}
+                title="Thay đổi gói cước"
+                aria-label="Thay đổi gói cước">
+                <PlusCircle size={32} color="#ff7032" strokeWidth={1.8} />
+              </button>
+            )}
           </div>
 
           <h3 className="org-detail-title org-detail-title--history">

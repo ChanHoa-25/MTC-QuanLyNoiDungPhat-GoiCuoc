@@ -126,7 +126,8 @@
 .org-package-banner {
   display: flex;
   align-items: center;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 20px;
   width: 100%;
   min-width: 0;
   margin-bottom: 28px;
@@ -135,23 +136,44 @@
 .org-package-box {
   display: flex;
   align-items: center;
-  flex: 1 1 auto;
-  gap: 20px;
-  min-width: 0;
-  min-height: 62px;
-  padding: 12px 18px;
+  justify-content: space-between;
+  gap: 16px;
+  flex: 0 0 auto;
+  min-width: 378px;
+  max-width: 446px;
+  height: 72px;
+  min-height: 72px;
+  padding: 0 16px 0 20px;
   box-sizing: border-box;
-  border-radius: 12px;
-  background: #ff682d;
+  border-radius: 16px;
+  background: #ff7032;
+  box-shadow: 16px 16px 52px 0px rgba(112, 118, 176, 0.06);
   color: #ffffff;
+}
+
+.org-package-box--pending {
+  background: #ffffff;
+  border: 1px solid #f04b00;
+  color: #ff5f1b;
+}
+
+.org-package-box-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .org-package-box-gb {
   flex-shrink: 0;
   color: #ffffff;
-  font-size: 32px;
+  font-size: 34px;
   font-weight: 700;
-  line-height: 38px;
+  line-height: 36px;
+  margin-right: 20px;
+}
+
+.org-package-box-gb--pending {
+  color: #ff5f1b;
 }
 
 .org-package-box-info {
@@ -164,9 +186,14 @@
 
 .org-package-box-date {
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.org-package-box-date--pending {
+  color: #ff5f1b;
 }
 
 .org-package-box-tags {
@@ -180,45 +207,74 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 18px;
-  padding: 2px 8px;
+  height: 24px;
+  padding: 0 10px;
   box-sizing: border-box;
-  border-radius: 4px;
+  border-radius: 8px;
   background: #ffffff;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 .org-package-tag.warning {
-  color: #f26522;
+  color: #f04b00;
 }
 
 .org-package-tag.danger {
   color: #ff4d4f;
 }
 
-.org-package-add-btn {
+.org-package-tag--pending {
+  border: 1px solid #ff5f1b;
+  color: #f04b00;
+}
+
+.org-package-box-action {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 58px;
-  width: 58px;
-  height: 62px;
-  padding: 0;
-  border: 1px dashed #f26522;
-  border-radius: 12px;
-  background: #ffffff;
-  color: #f26522;
-  font-family: inherit;
-  font-size: 26px;
-  font-weight: 400;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
   cursor: pointer;
-  transition: background-color 0.2s;
+  transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
-.org-package-add-btn:hover {
-  background: #fff3ed;
+.org-package-box-action:hover {
+  transform: scale(1.05);
+}
+
+.org-package-box-action--white {
+  background: #ffffff;
+}
+
+.org-package-box-action--orange {
+  background: #f04b00;
+}
+
+.org-detail-add-package {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 1px solid #ff7032;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 16px 16px 52px 0px rgba(112, 118, 176, 0.06);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.org-detail-add-package:hover {
+  background: #fff6f2;
+  border-color: #f04b00;
+  transform: translateY(-1px);
 }
 
 .org-detail-filter-row {
@@ -415,57 +471,4 @@
   margin-top: auto;
   padding-top: 24px;
 }
-.org-detail-add-package {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 48px;
-  height: 48px;
-  padding: 0;
-  border: 1px dashed #ff6b35;
-  border-radius: 12px;
-  background: #fff;
-  color: #ff6b35;
-  cursor: pointer;
-}
 
-.org-detail-add-package span {
-  font-size: 22px;
-  line-height: 1;
-}
-
-.org-detail-add-package:hover {
-  background: #fff7f2;
-}
-.org-detail-add-package {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  flex-shrink: 0;
-  padding: 0;
-  background: #fff;
-  border: 1px solid #ff6b35;
-  border-radius: 12px;
-  cursor: pointer;
-}
-
-.org-detail-add-package-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 3px solid #f26d21;
-  border-radius: 50%;
-  color: #f26d21;
-  font-size: 25px;
-  font-weight: 500;
-  line-height: 1;
-}
-
-.org-detail-add-package:hover {
-  background: #fff7f2;
-}

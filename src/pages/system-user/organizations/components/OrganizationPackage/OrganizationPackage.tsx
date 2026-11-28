@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
+import { message } from "antd";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import "./OrganizationPackage.css";
+
+import { packageApi } from "../../../../../api/packageApi";
 
 import AppModal from "../../../../../components/common/AppModal";
 import AppButton from "../../../../../components/common/AppButton";
@@ -13,7 +16,8 @@ import AppDatePicker from "../../../../../components/common/AppDatePicker";
 interface Props {
   open: boolean;
   onClose: () => void;
-  onSave?: (data: PackageFormData) => void;
+  onSave?: (data: PackageFormData) => void | Promise<void>;
+  saving?: boolean;
 }
 
 type PackageMode = "available" | "custom";
@@ -26,17 +30,20 @@ interface AvailablePackage {
   duration: number;
   durationUnit: DurationUnit;
   price: number;
+  maxDevices: number;
 }
 
-interface PackageFormData {
+export interface PackageFormData {
   mode: PackageMode;
   packageId?: string;
+  packageName?: string;
   capacity: string;
   duration: number;
   durationUnit: DurationUnit;
   effectiveDate: string;
   expiryDate: string;
   price: number;
+  maxDevices?: number;
 }
 
 interface FormErrors {
@@ -46,8 +53,6 @@ interface FormErrors {
   effectiveDate?: string;
   price?: string;
 }
-
-const AVAILABLE_PACKAGES: AvailablePackage[] = [];
 
 const formatMoney = (value: number): string => {
   return new Intl.NumberFormat("vi-VN").format(value);
@@ -67,7 +72,16 @@ const calculateExpiryDate = (
   return startDate.add(duration, unit === "year" ? "year" : "month");
 };
 
-const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
+const OrganizationPackage: React.FC<Props> = ({
+  open,
+  onClose,
+  onSave,
+  saving = false,
+}) => {
+  const [availablePackages, setAvailablePackages] = useState<
+    AvailablePackage[]
+  >([]);
+  const [loadingPackages, setLoadingPackages] = useState(false);
   const [mode, setMode] = useState<PackageMode>("available");
   const [packageId, setPackageId] = useState<string>();
   const [capacity, setCapacity] = useState("");
@@ -77,7 +91,7 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
   const [price, setPrice] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
 
-  const selectedPackage = AVAILABLE_PACKAGES.find(
+  const selectedPackage = availablePackages.find(
     (item) => item.id === packageId,
   );
 
@@ -113,9 +127,44 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
     setCapacity("");
     setDuration("");
     setDurationUnit("month");
-    setEffectiveDate(null);
+    setEffectiveDate(dayjs().add(1, "day"));
     setPrice("");
     setErrors({});
+
+    let active = true;
+    const loadPackages = async () => {
+      try {
+        setLoadingPackages(true);
+        const res = await packageApi.getAll();
+        if (active && res.success && Array.isArray(res.data)) {
+          const mapped: AvailablePackage[] = res.data
+            .filter((pkg) => !pkg.isCustom && pkg.isActive)
+            .map((pkg) => ({
+              id: pkg.id,
+              name: pkg.packageName,
+              capacity: String(pkg.maxStorageGB),
+              duration: pkg.durationMonths,
+              durationUnit: "month" as const,
+              price: Number(pkg.pricePerMonth) * (pkg.durationMonths || 1),
+              maxDevices: pkg.maxDevices,
+            }));
+          setAvailablePackages(mapped);
+        }
+      } catch {
+        if (active) {
+          message.error("Không thể tải danh sách gói cước.");
+        }
+      } finally {
+        if (active) {
+          setLoadingPackages(false);
+        }
+      }
+    };
+
+    void loadPackages();
+    return () => {
+      active = false;
+    };
   }, [open]);
 
   const handleModeChange = (value: PackageMode) => {
@@ -171,7 +220,7 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!validateForm() || !effectiveDate || !expiryDate) {
       return;
     }
@@ -179,16 +228,21 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
     const payload: PackageFormData = {
       mode,
       packageId: isAvailable ? packageId : undefined,
+      packageName: isAvailable ? selectedPackage?.name : undefined,
       capacity: currentCapacity,
       duration: currentDuration,
       durationUnit: currentDurationUnit,
       effectiveDate: effectiveDate.format("DD/MM/YYYY"),
       expiryDate: expiryDate.format("DD/MM/YYYY"),
       price: currentPrice,
+      maxDevices: isAvailable ? selectedPackage?.maxDevices : 10,
     };
 
-    onSave?.(payload);
-    onClose();
+    if (onSave) {
+      await onSave(payload);
+    } else {
+      onClose();
+    }
   };
 
   return (
@@ -199,11 +253,19 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
       onCancel={onClose}
       footer={
         <div className="org-pkg-footer">
-          <AppButton variant="outline" width={120} onClick={onClose}>
+          <AppButton
+            variant="outline"
+            width={120}
+            onClick={onClose}
+            disabled={saving}>
             Hủy
           </AppButton>
 
-          <AppButton variant="primary" width={120} onClick={handleSave}>
+          <AppButton
+            variant="primary"
+            width={120}
+            onClick={handleSave}
+            loading={saving}>
             Lưu
           </AppButton>
         </div>
@@ -243,7 +305,10 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
 
               <AppSelect
                 width="100%"
-                placeholder="Chọn gói cước"
+                placeholder={
+                  loadingPackages ? "Đang tải gói cước..." : "Chọn gói cước"
+                }
+                loading={loadingPackages}
                 value={packageId}
                 onChange={(value) => {
                   setPackageId(
@@ -256,7 +321,7 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
                     packageId: undefined,
                   }));
                 }}
-                options={AVAILABLE_PACKAGES.map((item) => ({
+                options={availablePackages.map((item) => ({
                   label: item.name,
                   value: item.id,
                 }))}
