@@ -7,6 +7,7 @@ import AppSidebar from "./components/AppSidebar";
 import AppHeader from "./components/AppHeader";
 import AppActionPanel from "../components/common/AppActionPanel";
 import SystemUserSidebarFooter from "./components/SystemUserSidebarFooter";
+import WelcomeModal from "../components/common/WelcomeModal";
 
 import { endUserMenu, systemUserMenu } from "../config/menu";
 
@@ -79,6 +80,9 @@ function MainLayoutContent({
           <span className="brand-name">AltaSoftware</span>
         </Footer>
       </Layout>
+
+      {/* Popup chào mừng & onboarding */}
+      {!isSystemUser && <WelcomeModal />}
     </Layout>
   );
 }
