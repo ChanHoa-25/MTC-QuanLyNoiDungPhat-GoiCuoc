@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import type { Key } from "react";
 import type { TableColumnsType } from "antd";
 import { Form, message } from "antd";
@@ -27,20 +27,27 @@ import SourceNavigationTabs from "../components/SourceNavigationTabs";
 import type { PlaylistPickableSource } from "../../../components/playlists/PlaylistSourcePickerModal/PlaylistSourcePickerModal";
 
 import { useActionPanel } from "../../../contexts/ActionPanelContext";
+import { useFacility } from "../../../contexts/FacilityContext";
 import type { AppActionPanelItem } from "../../../components/common/AppActionPanel";
 
-import { initialSourceMediaMock } from "../media/data/sourceMedia.mock";
-import { createSourceTemplatesMock } from "../templates/data/sourceTemplates.mock";
+import { playlistApi } from "../../../api/playlistApi";
+import { mediaApi } from "../../../api/mediaApi";
+import { authApi } from "../../../api/authApi";
+import PlaylistPreviewModal from "../../../components/playlists/PlaylistPreviewModal";
+
+import {
+  flattenFacilities,
+  getFacilityDescendantIds,
+} from "../../facilities/utils/facility.utils";
+import {
+  mapPlaylistResponseToItem,
+  mapFormDataToPlaylistUpsertRequest,
+  mapMediaListToPlaylistSources,
+  getPlaylistDuration,
+} from "../../../utils/playlistMapper";
 
 import { PLAYLIST_CATEGORY_OPTIONS } from "./data/sourcePlaylists.mock";
-import {
-  getPlaylistDuration,
-  useSourcePlaylistsStore,
-} from "./data/sourcePlaylists.store";
-import type {
-  PlaylistEntry,
-  SourcePlaylistItem,
-} from "./types/sourcePlaylist.types";
+import type { SourcePlaylistItem } from "./types/sourcePlaylist.types";
 
 import "./SourcePlaylistsPage.css";
 
@@ -62,9 +69,15 @@ const parseCreatedAt = (value: string) => dayjs(value, "DD/MM/YYYY HH:mm:ss");
 function SourcePlaylistsPage() {
   const navigate = useNavigate();
   const { setActions } = useActionPanel();
-
-  const { playlists, addPlaylist, updatePlaylist, deletePlaylists } =
-    useSourcePlaylistsStore();
+  const {
+    facilities,
+    organizationId,
+    loading: facilitiesLoading,
+    error: facilitiesError,
+  } = useFacility();
+  const [playlists, setPlaylists] = useState<SourcePlaylistItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [deleting, setDeleting] = useState<boolean>(false);
 
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [category, setCategory] = useState("all");
@@ -85,35 +98,207 @@ function SourcePlaylistsPage() {
   >(null);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [availableSources, setAvailableSources] = useState<
+    PlaylistPickableSource[]
+  >([]);
+  const fetchRequestRef = useRef(0);
+  const [loadingSources, setLoadingSources] = useState(false);
 
-  const availableSources = useMemo<PlaylistPickableSource[]>(() => {
-    const mediaSources: PlaylistPickableSource[] = initialSourceMediaMock.map(
-      (media) => ({
-        sourceId: media.id,
-        sourceType: "media",
-        name: media.title,
-        duration: media.duration || "00:00:30",
-        category: media.category,
-        mediaType: media.type,
-        thumbnail: media.thumbnail,
-        createdBy: media.createdBy,
-        createdAt: media.createdAt,
-      }),
-    );
+  const [accountScope, setAccountScope] = useState<{
+    facilityId: string;
+    organizationId: string;
+  } | null>(null);
 
-    const templateSources: PlaylistPickableSource[] =
-      createSourceTemplatesMock().map((template) => ({
-        sourceId: template.id,
-        sourceType: "template",
-        name: template.name,
-        duration: "00:00:30",
-        createdBy: template.createdBy,
-        createdAt: template.createdAt,
-      }));
+  const [saving, setSaving] = useState(false);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [previewMediaId, setPreviewMediaId] = useState<string | null>(null);
 
-    return [...mediaSources, ...templateSources];
+  const previewFacilityId =
+    formMode === "create"
+      ? accountScope?.facilityId
+      : editingPlaylist?.facilityId;
+
+  const sourceRequestRef = useRef(0);
+  const savingRef = useRef(false);
+  const detailRequestRef = useRef(0);
+  const loadingDetailRef = useRef(false);
+
+  // Tải danh sách playlist từ API
+  // Lấy danh sách phát theo phạm vi quản lý của tài khoản.
+  const fetchPlaylists = useCallback(async () => {
+    const requestId = ++fetchRequestRef.current;
+
+    setAccountScope(null);
+
+    if (facilitiesLoading) {
+      setPlaylists([]);
+      setLoading(true);
+      return;
+    }
+
+    if (facilitiesError || !organizationId) {
+      setPlaylists([]);
+      setSelectedRowKeys([]);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      const currentUser = await authApi.getMe();
+
+      if (requestId !== fetchRequestRef.current) {
+        return;
+      }
+
+      if (currentUser.organizationId !== organizationId) {
+        setPlaylists([]);
+        setSelectedRowKeys([]);
+        return;
+      }
+
+      // Xác định phạm vi cơ sở được phép quản lý.
+      const allowedFacilityIds = currentUser.facilityId
+        ? getFacilityDescendantIds(facilities, currentUser.facilityId)
+        : currentUser.isSuperAdmin
+          ? flattenFacilities(facilities).map((facility) => facility.id)
+          : [];
+
+      if (allowedFacilityIds.length === 0) {
+        setPlaylists([]);
+        setSelectedRowKeys([]);
+        return;
+      }
+
+      const allowedFacilitySet = new Set(allowedFacilityIds);
+
+      setAccountScope(
+        currentUser.facilityId &&
+          currentUser.organizationId &&
+          allowedFacilitySet.has(currentUser.facilityId)
+          ? {
+              facilityId: currentUser.facilityId,
+              organizationId: currentUser.organizationId,
+            }
+          : null,
+      );
+
+      const response = await playlistApi.getAll({
+        organizationId,
+      });
+
+      if (requestId !== fetchRequestRef.current) {
+        return;
+      }
+
+      if (!Array.isArray(response)) {
+        throw new Error("Dữ liệu danh sách phát không hợp lệ.");
+      }
+
+      const mapped = response
+        .filter(
+          (item) =>
+            item.organizationId === organizationId &&
+            allowedFacilitySet.has(item.facilityId),
+        )
+        .sort(
+          (a, b) => dayjs(b.createdAt).valueOf() - dayjs(a.createdAt).valueOf(),
+        )
+        .map(mapPlaylistResponseToItem);
+
+      setPlaylists(mapped);
+
+      // Chỉ giữ các lựa chọn còn tồn tại trong danh sách.
+      const validIds = new Set(mapped.map((item) => item.id));
+
+      setSelectedRowKeys((previous) =>
+        previous.filter((key) => validIds.has(String(key))),
+      );
+    } catch (error) {
+      if (requestId !== fetchRequestRef.current) {
+        return;
+      }
+
+      setPlaylists([]);
+      setSelectedRowKeys([]);
+
+      message.error(
+        error instanceof Error
+          ? error.message
+          : "Không thể tải danh sách phát từ máy chủ.",
+      );
+    } finally {
+      if (requestId === fetchRequestRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [organizationId, facilities, facilitiesLoading, facilitiesError]);
+
+  // Nạp dữ liệu khi đổi cơ sở hoặc lần đầu mount
+  useEffect(() => {
+    void fetchPlaylists();
+
+    return () => {
+      fetchRequestRef.current += 1;
+    };
+  }, [fetchPlaylists]);
+
+  // Nạp danh sách media thực tế của hệ thống làm nguồn chọn
+  const fetchPickableMedia = useCallback(
+    async (facilityId: string, organizationId: string) => {
+      const requestId = ++sourceRequestRef.current;
+
+      setAvailableSources([]);
+      setLoadingSources(true);
+
+      try {
+        const response = await mediaApi.getAll();
+
+        if (requestId !== sourceRequestRef.current) {
+          return;
+        }
+
+        if (!Array.isArray(response)) {
+          throw new Error("Dữ liệu Media không hợp lệ.");
+        }
+
+        setAvailableSources(
+          mapMediaListToPlaylistSources(response, facilityId, organizationId),
+        );
+      } catch (error) {
+        if (requestId !== sourceRequestRef.current) {
+          return;
+        }
+
+        setAvailableSources([]);
+
+        message.error(
+          error instanceof Error ? error.message : "Không thể tải nguồn phát.",
+        );
+      } finally {
+        if (requestId === sourceRequestRef.current) {
+          setLoadingSources(false);
+        }
+      }
+    },
+    [],
+  );
+  // Vô hiệu hóa các request khi rời khỏi màn hình.
+  useEffect(() => {
+    return () => {
+      sourceRequestRef.current += 1;
+      detailRequestRef.current += 1;
+      loadingDetailRef.current = false;
+    };
   }, []);
 
+  // Vô hiệu hóa request chi tiết khi phạm vi quản lý thay đổi.
+  useEffect(() => {
+    detailRequestRef.current += 1;
+    loadingDetailRef.current = false;
+    setLoadingDetail(false);
+  }, [organizationId, facilities, facilitiesLoading, facilitiesError]);
   const filteredPlaylists = useMemo(() => {
     const search = keyword.trim().toLowerCase();
     const [startDate, endDate] = dateRange;
@@ -148,28 +333,144 @@ function SourcePlaylistsPage() {
   }, [playlists, category, newsType, keyword, dateRange]);
 
   const handleCreate = useCallback(() => {
-    setEditingPlaylist(null);
-    setFormMode("create");
-  }, []);
-
-  const handleEdit = (playlist: SourcePlaylistItem) => {
-    if (playlist.usageStatus === "in_use") {
-      message.warning("Danh sách phát đang được sử dụng, không thể sửa");
+    if (
+      savingRef.current ||
+      loadingDetailRef.current ||
+      deleting ||
+      loading ||
+      deleteModalOpen
+    ) {
       return;
     }
 
-    setEditingPlaylist(playlist);
-    setFormMode("edit");
+    if (!accountScope) {
+      message.error("Không xác định được cơ sở của tài khoản.");
+      return;
+    }
+
+    setAvailableSources([]);
+    setEditingPlaylist(null);
+    setFormMode("create");
+  }, [accountScope, deleting, loading, deleteModalOpen]);
+  const handleEdit = async (playlist: SourcePlaylistItem) => {
+    if (
+      savingRef.current ||
+      loadingDetailRef.current ||
+      deleting ||
+      loading ||
+      formMode ||
+      deleteModalOpen
+    ) {
+      return;
+    }
+
+    if (playlist.usageStatus === "in_use") {
+      message.warning("Danh sách phát đang được sử dụng, không thể sửa.");
+      return;
+    }
+
+    if (facilitiesLoading || facilitiesError || !organizationId) {
+      message.error("Không xác định được phạm vi quản lý của tài khoản.");
+      return;
+    }
+
+    const requestId = ++detailRequestRef.current;
+
+    loadingDetailRef.current = true;
+    setLoadingDetail(true);
+
+    try {
+      // Kiểm tra phạm vi quản lý hiện tại của tài khoản.
+      const currentUser = await authApi.getMe();
+
+      if (requestId !== detailRequestRef.current) {
+        return;
+      }
+
+      if (currentUser.organizationId !== organizationId) {
+        throw new Error("Bạn không có quyền chỉnh sửa danh sách phát này.");
+      }
+
+      const allowedFacilityIds = currentUser.facilityId
+        ? getFacilityDescendantIds(facilities, currentUser.facilityId)
+        : currentUser.isSuperAdmin
+          ? flattenFacilities(facilities).map((facility) => facility.id)
+          : [];
+
+      const allowedFacilitySet = new Set(allowedFacilityIds);
+
+      if (
+        playlist.organizationId !== organizationId ||
+        !allowedFacilitySet.has(playlist.facilityId)
+      ) {
+        throw new Error("Danh sách phát không thuộc phạm vi quản lý.");
+      }
+
+      // Lấy chi tiết mới nhất từ Backend.
+      const response = await playlistApi.getById(playlist.id);
+
+      if (requestId !== detailRequestRef.current) {
+        return;
+      }
+
+      if (!response || response.id !== playlist.id) {
+        throw new Error("Không tìm thấy danh sách phát cần chỉnh sửa.");
+      }
+
+      // Kiểm tra lại tổ chức và cơ sở sở hữu.
+      if (
+        response.organizationId !== organizationId ||
+        response.organizationId !== playlist.organizationId ||
+        response.facilityId !== playlist.facilityId ||
+        !allowedFacilitySet.has(response.facilityId)
+      ) {
+        throw new Error("Thông tin cơ sở sở hữu danh sách phát không hợp lệ.");
+      }
+
+      // Sử dụng mapper hiện có.
+      const latestPlaylist = mapPlaylistResponseToItem(response);
+
+      setAvailableSources([]);
+      setPreviewMediaId(null);
+      setEditingPlaylist(latestPlaylist);
+      setFormMode("edit");
+    } catch (error) {
+      if (requestId !== detailRequestRef.current) {
+        return;
+      }
+
+      message.error(
+        error instanceof Error
+          ? error.message
+          : "Không thể tải thông tin danh sách phát.",
+      );
+    } finally {
+      if (requestId === detailRequestRef.current) {
+        loadingDetailRef.current = false;
+        setLoadingDetail(false);
+      }
+    }
   };
 
   const handleCancelForm = () => {
+    sourceRequestRef.current += 1;
+
     setFormMode(null);
     setEditingPlaylist(null);
+
     setSourcePickerOpen(false);
     setPickerConfirm(null);
+    setPickerSelectedSources([]);
+
+    setAvailableSources([]);
+    setLoadingSources(false);
+    setPreviewMediaId(null);
   };
 
   const handleDelete = useCallback(() => {
+    if (savingRef.current || loadingDetailRef.current || deleting || loading) {
+      return;
+    }
     if (selectedRowKeys.length === 0) {
       message.warning("Vui lòng chọn danh sách phát cần xóa");
       return;
@@ -187,75 +488,136 @@ function SourcePlaylistsPage() {
     }
 
     setDeleteModalOpen(true);
-  }, [selectedRowKeys, playlists]);
+  }, [selectedRowKeys, playlists, deleting, loading]);
 
-  const handleConfirmDelete = () => {
-    const result = deletePlaylists(selectedRowKeys.map(String));
+  const handleConfirmDelete = async () => {
+    try {
+      setDeleting(true);
+      await Promise.all(
+        selectedRowKeys.map((key) => playlistApi.delete(String(key))),
+      );
 
-    setDeleteModalOpen(false);
-    setSelectedRowKeys([]);
+      message.success(`Đã xóa ${selectedRowKeys.length} danh sách phát`);
+      setDeleteModalOpen(false);
+      setSelectedRowKeys([]);
+      await fetchPlaylists();
+    } catch (error) {
+      message.error(
+        error instanceof Error ? error.message : "Không thể xóa danh sách phát",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+  const handlePreviewSource = (source: PlaylistFormSource) => {
+    if (savingRef.current) return;
 
-    if (result.deletedIds.length > 0) {
-      message.success(`Đã xóa ${result.deletedIds.length} danh sách phát`);
+    if (source.sourceType !== "media" || !source.sourceId) {
+      message.warning("Nguồn phát không hỗ trợ xem thử.");
+      return;
     }
 
-    if (result.blockedIds.length > 0) {
-      message.warning("Một số danh sách phát đang được sử dụng");
+    if (!previewFacilityId) {
+      message.error("Không xác định được cơ sở của nguồn phát.");
+      return;
     }
+
+    setPreviewMediaId(source.sourceId);
+  };
+
+  const handleClosePreview = () => {
+    setPreviewMediaId(null);
   };
 
   const handleOpenSourcePicker = (
     selectedSources: PlaylistFormSource[],
     onConfirm: (sources: PlaylistFormSource[]) => void,
   ) => {
+    if (savingRef.current) return;
+
+    const targetScope =
+      formMode === "create"
+        ? accountScope
+        : formMode === "edit"
+          ? editingPlaylist
+          : null;
+
+    if (!targetScope?.facilityId || !targetScope.organizationId) {
+      message.error("Không xác định được cơ sở của danh sách phát.");
+      return;
+    }
+
     setPickerSelectedSources(selectedSources);
     setPickerConfirm(() => onConfirm);
     setSourcePickerOpen(true);
-  };
 
+    void fetchPickableMedia(targetScope.facilityId, targetScope.organizationId);
+  };
   const handleConfirmSources = (sources: PlaylistFormSource[]) => {
+    if (savingRef.current || loadingSources) return;
+
+    if (sources.some((source) => source.sourceType !== "media")) {
+      message.warning("Backend hiện chưa hỗ trợ bản mẫu trong danh sách phát.");
+      return;
+    }
+
     pickerConfirm?.(sources);
+
     setSourcePickerOpen(false);
     setPickerConfirm(null);
+    setPickerSelectedSources([]);
   };
-
-  const handleSave = (data: PlaylistFormData) => {
-    const entries: PlaylistEntry[] = data.sources.map((source) => ({
-      id: source.id,
-      sourceId: source.sourceId,
-      sourceType: source.sourceType,
-      name: source.name,
-      duration: source.duration,
-      mediaType: source.mediaType as PlaylistEntry["mediaType"],
-      thumbnail: source.thumbnail,
-    }));
-
-    const values = {
-      name: data.name,
-      category: data.category,
-      playMode: data.playMode,
-      description: data.description,
-      entries,
-    };
-
-    if (formMode === "create") {
-      addPlaylist(values);
-      message.success("Thêm danh sách phát thành công");
+  const handleSave = async (data: PlaylistFormData) => {
+    if (savingRef.current || deleting || !formMode) {
+      return;
     }
 
-    if (formMode === "edit" && editingPlaylist) {
-      const success = updatePlaylist(editingPlaylist.id, values);
+    const targetScope = formMode === "create" ? accountScope : editingPlaylist;
 
-      if (!success) {
-        message.error("Không thể cập nhật danh sách phát");
-        return;
+    if (!targetScope?.facilityId || !targetScope.organizationId) {
+      message.error("Không xác định được cơ sở và tổ chức của danh sách phát.");
+      return;
+    }
+
+    if (formMode === "edit" && !editingPlaylist) {
+      message.error("Không tìm thấy danh sách phát cần cập nhật.");
+      return;
+    }
+
+    savingRef.current = true;
+    setSaving(true);
+
+    try {
+      const requestPayload = mapFormDataToPlaylistUpsertRequest(
+        data,
+        targetScope.facilityId,
+        targetScope.organizationId,
+      );
+
+      if (formMode === "create") {
+        await playlistApi.create(requestPayload);
+
+        message.success("Thêm danh sách phát thành công");
+      } else if (editingPlaylist) {
+        await playlistApi.update(editingPlaylist.id, requestPayload);
+
+        message.success("Cập nhật danh sách phát thành công");
       }
 
-      message.success("Cập nhật danh sách phát thành công");
-    }
+      setSelectedRowKeys([]);
+      handleCancelForm();
 
-    setSelectedRowKeys([]);
-    handleCancelForm();
+      await fetchPlaylists();
+    } catch (error) {
+      message.error(
+        error instanceof Error
+          ? error.message
+          : "Không thể lưu danh sách phát.",
+      );
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   const initialFormData = useMemo<PlaylistFormData | undefined>(() => {
@@ -290,6 +652,7 @@ function SourcePlaylistsPage() {
         key: "create-playlist",
         icon: <Plus />,
         tooltip: "Thêm danh sách phát",
+        disabled: loading || loadingDetail || deleting || deleteModalOpen,
         onClick: handleCreate,
       },
       {
@@ -297,80 +660,99 @@ function SourcePlaylistsPage() {
         icon: <Trash2 />,
         tooltip: "Xóa danh sách phát",
         danger: true,
-        disabled: selectedRowKeys.length === 0,
+        disabled:
+          selectedRowKeys.length === 0 ||
+          deleting ||
+          loading ||
+          loadingDetail ||
+          deleteModalOpen,
         onClick: handleDelete,
       },
     ];
 
     setActions(actions);
+
+    return () => {
+      setActions([]);
+    };
   }, [
     formMode,
-    setActions,
+    selectedRowKeys.length,
+    deleting,
+    loading,
+    loadingDetail,
+    deleteModalOpen,
     handleCreate,
     handleDelete,
-    selectedRowKeys.length,
+    setActions,
   ]);
-
-  useEffect(() => {
-    return () => setActions([]);
-  }, [setActions]);
-
   const columns: TableColumnsType<SourcePlaylistItem> = [
     {
       title: "Tên danh sách phát",
       dataIndex: "name",
       key: "name",
-      width: 210,
+      width: 250,
       ellipsis: true,
     },
     {
-      title: "Thời lượng phát",
+      title: "Thời lượng",
       key: "duration",
-      width: 125,
+      width: 130,
       render: (_, record) => getPlaylistDuration(record.entries),
+    },
+    {
+      title: "Số lượng nguồn",
+      key: "sourceCount",
+      width: 140,
+      render: (_, record) => record.entries.length,
+    },
+    {
+      title: "Loại bản tin",
+      dataIndex: "newsType",
+      key: "newsType",
+      width: 170,
+      render: (value: SourcePlaylistItem["newsType"]) => (
+        <span>
+          {value === "radio" ? "Bản tin phát thanh" : "Bản tin điện tử"}
+        </span>
+      ),
     },
     {
       title: "Lĩnh vực",
       dataIndex: "category",
       key: "category",
-      width: 165,
+      width: 170,
+      ellipsis: true,
     },
     {
       title: "Người tạo",
       dataIndex: "createdBy",
       key: "createdBy",
-      width: 135,
+      width: 150,
+      ellipsis: true,
     },
     {
       title: "Ngày tạo",
       dataIndex: "createdAt",
       key: "createdAt",
-      width: 175,
-    },
-    {
-      title: "Loại bản tin",
-      key: "newsType",
-      width: 160,
-      render: (_, record) =>
-        record.newsType === "radio" ? "Bản tin phát thanh" : "Bản tin điện tử",
+      width: 180,
     },
     {
       title: "Trạng thái",
+      dataIndex: "usageStatus",
       key: "usageStatus",
-      width: 145,
-      render: (_, record) => (
+      width: 150,
+      render: (value: SourcePlaylistItem["usageStatus"]) => (
         <AppStatusTag
-          variant={record.usageStatus === "in_use" ? "blue" : "green"}
-          label={
-            record.usageStatus === "in_use" ? "Đang sử dụng" : "Chưa sử dụng"
-          }
+          label={value === "in_use" ? "Đang sử dụng" : "Chưa sử dụng"}
+          variant={value === "in_use" ? "green" : "blue"}
         />
       ),
     },
     {
       title: "Hành động",
       key: "actions",
-      width: 100,
+      width: 110,
       align: "center",
       render: (_, record) => (
         <AppTableActions
@@ -379,13 +761,21 @@ function SourcePlaylistsPage() {
               key: "edit",
               icon: <SquarePen />,
               tooltip: "Chỉnh sửa danh sách phát",
-              disabled: record.usageStatus === "in_use",
-              onClick: () => handleEdit(record),
+              disabled:
+                record.usageStatus === "in_use" ||
+                loading ||
+                loadingDetail ||
+                deleting ||
+                deleteModalOpen,
+              onClick: () => {
+                void handleEdit(record);
+              },
             },
             {
               key: "detail",
               icon: <Info />,
               tooltip: "Xem chi tiết danh sách phát",
+              disabled: loadingDetail || deleting || deleteModalOpen,
               onClick: () => navigate(`/sources/playlists/${record.id}`),
             },
           ]}
@@ -393,7 +783,6 @@ function SourcePlaylistsPage() {
       ),
     },
   ];
-
   if (formMode) {
     return (
       <>
@@ -402,25 +791,48 @@ function SourcePlaylistsPage() {
           mode={formMode}
           initialData={initialFormData}
           categoryOptions={PLAYLIST_CATEGORY_OPTIONS}
+          saving={saving}
+          categorySupported={false}
           onSave={handleSave}
-          onCancel={handleCancelForm}
+          onCancel={() => {
+            if (!savingRef.current) {
+              handleCancelForm();
+            }
+          }}
           onOpenSourcePicker={handleOpenSourcePicker}
+          onPreviewSource={handlePreviewSource}
         />
 
         <PlaylistSourcePickerModal
           open={sourcePickerOpen}
           sources={availableSources}
           selectedSources={pickerSelectedSources}
+          loading={loadingSources}
+          allowTemplates={false}
+          categorySupported={false}
           onConfirm={handleConfirmSources}
+          onPreviewSource={handlePreviewSource}
           onCancel={() => {
+            sourceRequestRef.current += 1;
+
             setSourcePickerOpen(false);
             setPickerConfirm(null);
+            setPickerSelectedSources([]);
+            setAvailableSources([]);
+            setLoadingSources(false);
+            setPreviewMediaId(null);
           }}
+        />
+
+        <PlaylistPreviewModal
+          open={Boolean(previewMediaId)}
+          mediaId={previewMediaId}
+          facilityId={previewFacilityId}
+          onClose={handleClosePreview}
         />
       </>
     );
   }
-
   return (
     <div className="source-playlists">
       <SourceNavigationTabs />
@@ -486,6 +898,7 @@ function SourcePlaylistsPage() {
         <AppTable<SourcePlaylistItem>
           rowKey="id"
           columns={columns}
+          loading={loading || loadingDetail}
           dataSource={filteredPlaylists}
           selectable
           selectedLabel="danh sách phát"
