@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 import type { Dayjs } from "dayjs";
 
@@ -16,6 +16,7 @@ import AppTable from "../../../../components/common/AppTable";
 import AppTableActions from "../../../../components/common/AppTableActions";
 
 import { useActionPanel } from "../../../../contexts/ActionPanelContext";
+import { useFacility } from "../../../../contexts/FacilityContext";
 
 import ReportCharts from "../ReportCharts/ReportCharts";
 
@@ -25,13 +26,16 @@ import type {
   ReportCircleData,
 } from "../ReportCharts/ReportCharts";
 
-import {
-  facilityReportsMock,
-  facilityProviderStatisticsMock,
-  facilityCircleStatisticsMock,
-} from "../../data/reports.mock";
+import { reportApi } from "../../../../api/reportApi";
+import type {
+  FacilityReportItem,
+  FacilityProviderStatistic,
+  FacilityCircleStatistic,
+} from "../../types/report.types";
 
-import type { FacilityReportItem } from "../../types/report.types";
+import ReportDetailModal from "../ReportDetailModal/ReportDetailModal";
+import { exportToCsv } from "../../../../utils/exportCsv";
+import { ROUTES } from "../../../../constants/route.constants";
 
 import "./FacilityReport.css";
 
@@ -66,49 +70,69 @@ const facilityBarSeries: ReportBarSeries[] = [
 
 function FacilityReport() {
   const { setActions } = useActionPanel();
+  const { selectedFacility } = useFacility();
+
+  const [reports, setReports] = useState<FacilityReportItem[]>([]);
+  const [providerStats, setProviderStats] = useState<
+    FacilityProviderStatistic[]
+  >([]);
+  const [circleStats, setCircleStats] = useState<FacilityCircleStatistic[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
 
   // Bộ lọc ngày, giờ và từ khóa
-  const [selectedDate, setSelectedDate] = useState<Dayjs | null>(
-    dayjs("2021-10-10"),
-  );
-
-  const [selectedTime, setSelectedTime] = useState<Dayjs | null>(
-    dayjs().hour(14).minute(4).second(30),
-  );
-
+  const [selectedDate, setSelectedDate] = useState<Dayjs | null>(null);
+  const [selectedTime, setSelectedTime] = useState<Dayjs | null>(null);
   const [keyword, setKeyword] = useState("");
 
-  // Đăng ký nút xuất báo cáo với MainLayout
-  useEffect(() => {
-    setActions([
-      {
-        key: "export",
-        icon: <FileInput size={24} color="#F26D21" />,
-        tooltip: "Xuất báo cáo",
-        onClick: () => {
-          message.info("Chức năng xuất báo cáo sẽ được tích hợp sau.");
-        },
-      },
-    ]);
+  // Modal chi tiết
+  const [detailItem, setDetailItem] = useState<FacilityReportItem | null>(null);
+  const [isDetailOpen, setIsDetailOpen] = useState(false);
 
-    // Xóa action khi rời tab Cơ sở
-    return () => {
-      setActions([]);
+  // Nạp dữ liệu báo cáo từ API
+  useEffect(() => {
+    let isMounted = true;
+    const fetchReportData = async () => {
+      try {
+        setLoading(true);
+        const data = await reportApi.getFacilityReports({
+          organizationId: selectedFacility?.organizationId || undefined,
+          date: selectedDate,
+          time: selectedTime,
+        });
+
+        if (isMounted) {
+          setReports(data.items);
+          setProviderStats(data.providerStats);
+          setCircleStats(data.circleStats);
+        }
+      } catch (err) {
+        console.error("Lỗi khi tải báo cáo cơ sở:", err);
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
     };
-  }, [setActions]);
+
+    fetchReportData();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedFacility?.organizationId, selectedDate, selectedTime]);
 
   // Lọc danh sách cơ sở theo từ khóa
   const filteredReports = useMemo(() => {
     const search = keyword.trim().toLowerCase();
 
     if (!search) {
-      return facilityReportsMock;
+      return reports;
     }
 
-    return facilityReportsMock.filter((item) =>
+    return reports.filter((item) =>
       item.facilityName.toLowerCase().includes(search),
     );
-  }, [keyword]);
+  }, [reports, keyword]);
 
   // Lọc dữ liệu biểu đồ cột theo danh sách cơ sở
   const filteredProviderStatistics = useMemo(() => {
@@ -116,10 +140,10 @@ function FacilityReport() {
       filteredReports.map((item) => item.facilityName),
     );
 
-    return facilityProviderStatisticsMock.filter((item) =>
+    return providerStats.filter((item) =>
       facilityNames.has(item.facilityName),
     );
-  }, [filteredReports]);
+  }, [filteredReports, providerStats]);
 
   // Lọc dữ liệu biểu đồ tròn theo danh sách cơ sở
   const filteredCircleStatistics = useMemo(() => {
@@ -127,10 +151,10 @@ function FacilityReport() {
       filteredReports.map((item) => item.facilityName),
     );
 
-    return facilityCircleStatisticsMock.filter((item) =>
+    return circleStats.filter((item) =>
       facilityNames.has(item.facilityName),
     );
-  }, [filteredReports]);
+  }, [filteredReports, circleStats]);
 
   // Chuyển dữ liệu biểu đồ cột sang cấu trúc dùng chung
   const facilityBarData: ReportBarData[] = useMemo(
@@ -159,10 +183,74 @@ function FacilityReport() {
     [filteredCircleStatistics],
   );
 
+  // Xử lý xuất báo cáo CSV
+  const handleExport = useCallback(() => {
+    if (filteredReports.length === 0) {
+      message.warning("Không có dữ liệu cơ sở để xuất báo cáo");
+      return;
+    }
+
+    const headers = [
+      "STT",
+      "Mã cơ sở",
+      "Tên cơ sở",
+      "Tổng số cấp con",
+      "Viettel",
+      "MobiFone",
+      "Nhà cung cấp 1",
+      "Nhà cung cấp 2",
+      "Nhà cung cấp 3",
+    ];
+
+    const rows = filteredReports.map((item, index) => {
+      const pStat = providerStats.find(
+        (p) => p.facilityName === item.facilityName,
+      );
+      return [
+        index + 1,
+        item.id,
+        item.facilityName,
+        item.totalChildren,
+        pStat?.viettel ?? 0,
+        pStat?.mobifone ?? 0,
+        pStat?.provider1 ?? 0,
+        pStat?.provider2 ?? 0,
+        pStat?.provider3 ?? 0,
+      ];
+    });
+
+    const filename = `Bao_cao_co_so_${dayjs().format("YYYYMMDD_HHmmss")}.csv`;
+    exportToCsv(filename, headers, rows);
+    message.success("Xuất báo cáo cơ sở thành công!");
+  }, [filteredReports, providerStats]);
+
+  // Đăng ký nút xuất báo cáo với MainLayout
+  useEffect(() => {
+    setActions([
+      {
+        key: "export",
+        icon: <FileInput size={24} color="#F26D21" />,
+        tooltip: "Xuất báo cáo",
+        onClick: handleExport,
+      },
+    ]);
+
+    return () => {
+      setActions([]);
+    };
+  }, [setActions, handleExport]);
+
   // Xử lý xem chi tiết
   const handleViewDetail = (record: FacilityReportItem) => {
-    message.info(`Xem chi tiết cơ sở: ${record.facilityName}`);
+    setDetailItem(record);
+    setIsDetailOpen(true);
   };
+
+  // Chi tiết cơ sở được chọn
+  const selectedProviderStat = useMemo(() => {
+    if (!detailItem) return null;
+    return providerStats.find((p) => p.facilityName === detailItem.facilityName);
+  }, [detailItem, providerStats]);
 
   // Cấu hình bảng báo cáo cơ sở
   const columns: ColumnsType<FacilityReportItem> = [
@@ -207,14 +295,14 @@ function FacilityReport() {
 
   return (
     <div className="facility-report">
-      <div className="facility-report__content">
-        {/* Bên trái: Bộ lọc và bảng */}
+      <div className="facility-report__layout">
+        {/* Bên trái: Bộ lọc, tìm kiếm và bảng dữ liệu */}
         <div className="facility-report__left">
-          <h2 className="facility-report__heading">Báo cáo về cơ sở</h2>
-
-          {/* Bộ lọc ngày và giờ */}
-          <AppFilter showActions={false} className="facility-report__filter">
-            <AppFilterField width={210}>
+          <AppFilter
+            showActions={false}
+            gap={16}
+            className="facility-report__filters">
+            <AppFilterField width={222}>
               <label className="facility-report__label">Chọn ngày</label>
 
               <AppDatePicker
@@ -242,7 +330,7 @@ function FacilityReport() {
 
             <AppSearch
               width="100%"
-              placeholder="Say something"
+              placeholder="Tìm kiếm cơ sở"
               value={keyword}
               onChange={setKeyword}
             />
@@ -258,6 +346,7 @@ function FacilityReport() {
               rowKey="id"
               selectable={false}
               pagination={false}
+              loading={loading}
             />
           </div>
         </div>
@@ -271,6 +360,42 @@ function FacilityReport() {
           />
         </div>
       </div>
+
+      {/* Modal xem chi tiết */}
+      {detailItem && (
+        <ReportDetailModal
+          visible={isDetailOpen}
+          onClose={() => setIsDetailOpen(false)}
+          title="Chi tiết Báo cáo Cơ sở"
+          facilityName={detailItem.facilityName}
+          details={[
+            { label: "Mã cơ sở", value: detailItem.id },
+            { label: "Tổng số cấp con", value: detailItem.totalChildren },
+            {
+              label: "Thiết bị Viettel",
+              value: selectedProviderStat?.viettel ?? 0,
+            },
+            {
+              label: "Thiết bị MobiFone",
+              value: selectedProviderStat?.mobifone ?? 0,
+            },
+            {
+              label: "Nhà cung cấp 1",
+              value: selectedProviderStat?.provider1 ?? 0,
+            },
+            {
+              label: "Nhà cung cấp 2",
+              value: selectedProviderStat?.provider2 ?? 0,
+            },
+            {
+              label: "Nhà cung cấp 3",
+              value: selectedProviderStat?.provider3 ?? 0,
+            },
+          ]}
+          targetRoute={ROUTES.FACILITIES}
+          targetRouteLabel="Đến Quản lý cơ sở"
+        />
+      )}
     </div>
   );
 }

@@ -1,15 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Form, message } from "antd";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { isAxiosError } from "axios";
+import { Form, message, Spin } from "antd";
 import dayjs from "dayjs";
-import {
-  AlertTriangle,
-  FileCheckCorner,
-  FileX2,
-  HardDrive,
-  Plus,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
+import { FileCheckCorner, FileX2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import AppConfirmModal from "../../../components/common/AppConfirmModal";
 import AppDateRangePicker from "../../../components/common/AppDateRangePicker";
@@ -23,22 +17,30 @@ import AppSearch from "../../../components/common/AppSearch";
 import AppSelect from "../../../components/common/AppSelect";
 import { ROUTES } from "../../../constants/route.constants";
 import { useActionPanel } from "../../../contexts/ActionPanelContext";
+
+import { authApi } from "../../../api/authApi";
+import mediaApi from "../../../api/mediaApi";
+import { facilityApi } from "../../../api/facilityApi";
+import { uploadMediaFile } from "../../../api/mediaUploadApi";
+import mediaCategoryApi from "../../../api/mediaCategoryApi";
 import SourceNavigationTabs from "../components/SourceNavigationTabs";
 import MediaCard from "../../../components/media/MediaCard/MediaCard";
 import MediaFormModal from "../../../components/media/MediaFormModal/MediaFormModal";
 import type { MediaFormValues } from "../../../components/media/MediaFormModal/MediaFormModal";
-import SourceMediaPlayerModal from "./components/SourceMediaPlayerModal";
 import MediaPreview from "../../../components/media/MediaPreview/MediaPreview";
 import MediaRejectModal from "../../../components/media/MediaRejectModal/MediaRejectModal";
 import SourceMediaShareModal from "./components/SourceMediaShareModal";
-import { DEFAULT_MEDIA_THUMBNAIL } from "./data/sourceMedia.mock";
-import { useSourceMediaStore } from "./data/sourceMedia.store";
+import { mapMediaApiItemToSourceMediaItem } from "./utils/mediaMapper";
+import type { SourceMediaItem } from "./types/sourceMedia.types";
+import { getMediaReviewError } from "../../../utils/mediaReviewPermission";
+import { downloadMedia } from "../../../utils/downloadMedia";
 import type {
-  SourceMediaItem,
-  SourceMediaType,
-} from "./types/sourceMedia.types";
+  CreateMediaRequest,
+  ShareMediaResult,
+} from "../../../api/mediaApi";
+
 import "./SourceMediaPage.css";
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 15;
 const MEDIA_TYPE_OPTIONS = [
   { label: "Tất cả", value: "all" },
   { label: "Video", value: "video" },
@@ -52,50 +54,178 @@ const APPROVAL_STATUS_OPTIONS = [
   { label: "Đang xử lý", value: "processing" },
   { label: "Từ chối duyệt", value: "rejected" },
 ];
-const SHARE_FACILITY_NAME_MAP: Record<string, string> = {
-  "quan-1": "Quận 1",
-  "quan-2": "Quận 2",
-  "quan-3": "Quận 3",
-  "quan-4": "Quận 4",
-  "quan-5": "Quận 5",
-  "quan-6": "Quận 6",
-  "tan-binh": "Quận Tân Bình",
-  "binh-thanh": "Quận Bình Thạnh",
-};
-function inferMediaType(values: MediaFormValues): SourceMediaType {
-  if (values.file) {
-    if (values.file.type.startsWith("audio/")) return "audio";
-    if (values.file.type.startsWith("image/")) return "image";
-    return "video";
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (isAxiosError(error)) {
+    return (
+      error.response?.data?.detail ||
+      error.response?.data?.message ||
+      error.message ||
+      fallback
+    );
   }
-  if (values.contentType === "frequency") return "audio";
-  if (values.fileType === "Image") return "image";
-  if (values.fileType === "Audio") return "audio";
-  if (values.fileType === "Video") return "video";
-  const val = (values.contentValue ?? "").toLowerCase();
-  if (/\.(mp3|wav|ogg|aac|m4a)$/.test(val)) return "audio";
-  if (/\.(jpg|jpeg|png|gif|webp|svg)$/.test(val)) return "image";
-  return "video";
-}
-function parseDurationSeconds(value?: string | null): number | null {
-  if (!value) return null;
-  const parts = value.split(":").map(Number);
-  if (parts.some((part) => !Number.isFinite(part) || part < 0)) return null;
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return null;
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return fallback;
 }
 function SourceMediaPage() {
   const navigate = useNavigate();
   const [messageApi, contextHolder] = message.useMessage();
   const { setActions } = useActionPanel();
-  const {
-    mediaItems,
-    addMediaItems,
-    updateMediaItem,
-    deleteMediaByIds,
-    updateApproval,
-  } = useSourceMediaStore();
+
+  const [currentUser, setCurrentUser] = useState<Awaited<
+    ReturnType<typeof authApi.getMe>
+  > | null>(null);
+
+  const [loadingCurrentUser, setLoadingCurrentUser] = useState(true);
+
+  // Xác định cơ sở tạo Media.
+  const currentUserFacilityId = useMemo(() => {
+    const facilityId = currentUser?.facilityId;
+
+    if (!facilityId || facilityId === "00000000-0000-0000-0000-000000000000") {
+      return null;
+    }
+
+    return facilityId;
+  }, [currentUser]);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [sharing, setSharing] = useState(false);
+
+  const reviewingRef = useRef(false);
+  const savingRef = useRef(false);
+  const sharingRef = useRef(false);
+
+  const [apiMediaItems, setApiMediaItems] = useState<SourceMediaItem[]>([]);
+
+  const [apiCategories, setApiCategories] = useState<
+    { id: string; categoryName: string }[]
+  >([]);
+
+  const fetchRequestRef = useRef(0);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      fetchRequestRef.current += 1;
+    };
+  }, []);
+
+  const fetchMedia = useCallback(async () => {
+    const requestId = ++fetchRequestRef.current;
+
+    setLoading(true);
+
+    const isCurrentRequest = () =>
+      mountedRef.current && requestId === fetchRequestRef.current;
+
+    try {
+      const [mediaResult, categoryResult] = await Promise.allSettled([
+        mediaApi.getAll(),
+        mediaCategoryApi.getAll(),
+      ]);
+
+      if (!isCurrentRequest()) return;
+
+      const categoryMap: Record<string, string> = {};
+
+      if (
+        categoryResult.status === "fulfilled" &&
+        Array.isArray(categoryResult.value)
+      ) {
+        const categories = categoryResult.value.filter(
+          (item) => item.id && item.categoryName,
+        );
+
+        categories.forEach((item) => {
+          categoryMap[item.id] = item.categoryName;
+        });
+
+        setApiCategories(categories);
+      } else {
+        setApiCategories([]);
+
+        messageApi.warning("Không thể tải danh mục Media.");
+      }
+
+      if (mediaResult.status === "rejected") {
+        throw mediaResult.reason;
+      }
+
+      if (!Array.isArray(mediaResult.value)) {
+        throw new Error("Dữ liệu danh sách Media không hợp lệ.");
+      }
+
+      const mappedMedia = [...mediaResult.value]
+        .sort(
+          (a, b) => dayjs(b.createdAt).valueOf() - dayjs(a.createdAt).valueOf(),
+        )
+        .map((item) => mapMediaApiItemToSourceMediaItem(item, categoryMap));
+
+      setApiMediaItems(mappedMedia);
+    } catch (error) {
+      if (!isCurrentRequest()) return;
+
+      setApiMediaItems([]);
+
+      messageApi.error(
+        getErrorMessage(error, "Không thể tải danh sách Media."),
+      );
+    } finally {
+      if (isCurrentRequest()) {
+        setLoading(false);
+      }
+    }
+  }, [messageApi]);
+
+  useEffect(() => {
+    fetchMedia();
+  }, [fetchMedia]);
+  useEffect(() => {
+    let cancelled = false;
+
+    const fetchCurrentUser = async () => {
+      setLoadingCurrentUser(true);
+
+      try {
+        const user = await authApi.getMe();
+
+        if (cancelled) return;
+
+        setCurrentUser(user);
+      } catch (error) {
+        if (cancelled) return;
+
+        setCurrentUser(null);
+
+        messageApi.error(
+          getErrorMessage(error, "Không thể lấy thông tin tài khoản."),
+        );
+      } finally {
+        if (!cancelled) {
+          setLoadingCurrentUser(false);
+        }
+      }
+    };
+
+    void fetchCurrentUser();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [messageApi]);
+
+  const mediaItems = apiMediaItems;
+
   const [category, setCategory] = useState("all");
   const [mediaType, setMediaType] = useState("all");
   const [approvalStatus, setApprovalStatus] = useState("all");
@@ -111,33 +241,27 @@ function SourceMediaPage() {
   const [sharingMedia, setSharingMedia] = useState<SourceMediaItem | null>(
     null,
   );
-  const [playingMedia, setPlayingMedia] = useState<SourceMediaItem | null>(
-    null,
-  );
+
   const [deleteTargetIds, setDeleteTargetIds] = useState<string[]>([]);
   const [approveModalOpen, setApproveModalOpen] = useState(false);
   const [approvalTargetIds, setApprovalTargetIds] = useState<string[]>([]);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectionTargetIds, setRejectionTargetIds] = useState<string[]>([]);
-  const [storageFullModalOpen, setStorageFullModalOpen] = useState(false);
-  const categoryList = useMemo(() => {
-    const defaultCats = [
-      "Tin tức",
-      "Thể dục dưỡng sinh",
-      "Văn nghệ giải trí",
-      "Giáo dục",
-      "Thông báo hành chính",
-    ];
-    return [
-      ...new Set([...defaultCats, ...mediaItems.map((item) => item.category)]),
-    ];
-  }, [mediaItems]);
+
+  const categoryList = useMemo(
+    () => Array.from(new Set(apiCategories.map((item) => item.categoryName))),
+    [apiCategories],
+  );
+
   const categoryOptions = useMemo(
     () => [
-      { label: "Tất cả", value: "all" },
-      ...categoryList.map((cat) => ({
-        label: cat,
-        value: cat,
+      {
+        label: "Tất cả",
+        value: "all",
+      },
+      ...categoryList.map((name) => ({
+        label: name,
+        value: name,
       })),
     ],
     [categoryList],
@@ -179,8 +303,41 @@ function SourceMediaPage() {
     [mediaItems, previewMediaId],
   );
   const handleOpenAddMedia = useCallback(() => {
+    if (savingRef.current) return;
+
+    if (loadingCurrentUser) {
+      messageApi.info("Đang tải thông tin tài khoản.");
+      return;
+    }
+
+    if (!currentUser?.organizationId) {
+      messageApi.warning("Không xác định được tổ chức của tài khoản.");
+      return;
+    }
+
+    if (!["ADMINISTRATOR", "CREATOR"].includes(currentUser.role)) {
+      messageApi.warning("Bạn không có quyền thêm Media.");
+      return;
+    }
+
+    if (!currentUserFacilityId) {
+      messageApi.warning("Tài khoản chưa được gán cơ sở quản lý.");
+      return;
+    }
+
+    if (apiCategories.length === 0) {
+      messageApi.warning("Không có danh mục Media hợp lệ.");
+      return;
+    }
+
     setCreateModalOpen(true);
-  }, []);
+  }, [
+    currentUser,
+    currentUserFacilityId,
+    loadingCurrentUser,
+    apiCategories,
+    messageApi,
+  ]);
   const handleOpenBulkDelete = useCallback(() => {
     if (selectedIds.length === 0) {
       messageApi.warning("Vui lòng chọn media file cần xóa");
@@ -189,33 +346,63 @@ function SourceMediaPage() {
     setDeleteTargetIds(selectedIds);
   }, [selectedIds, messageApi]);
   const handleOpenApprove = useCallback(() => {
+    if (reviewingRef.current) return;
+
     if (selectedIds.length === 0) {
-      messageApi.warning("Vui lòng chọn media file cần phê duyệt");
+      messageApi.warning("Vui lòng chọn Media cần phê duyệt.");
       return;
     }
-    const eligibleIds = selectedIds.filter((id) =>
-      mediaItems.some((item) => item.id === id && item.status === "pending"),
+
+    const selectedMedia = mediaItems.filter((item) =>
+      selectedIds.includes(item.id),
     );
-    if (eligibleIds.length === 0) {
-      messageApi.warning("Chỉ có thể duyệt Media đang chờ duyệt");
+
+    if (selectedMedia.length !== selectedIds.length) {
+      messageApi.warning("Danh sách Media đã thay đổi. Vui lòng chọn lại.");
       return;
     }
-    setApprovalTargetIds(eligibleIds);
+
+    for (const media of selectedMedia) {
+      const reviewError = getMediaReviewError(media);
+
+      if (reviewError) {
+        messageApi.warning(`${media.title}: ${reviewError}`);
+        return;
+      }
+    }
+
+    setApprovalTargetIds(selectedMedia.map((item) => item.id));
+
     setApproveModalOpen(true);
   }, [selectedIds, mediaItems, messageApi]);
   const handleOpenReject = useCallback(() => {
+    if (reviewingRef.current) return;
+
     if (selectedIds.length === 0) {
-      messageApi.warning("Vui lòng chọn media file cần từ chối duyệt");
+      messageApi.warning("Vui lòng chọn Media cần từ chối duyệt.");
       return;
     }
-    const eligibleIds = selectedIds.filter((id) =>
-      mediaItems.some((item) => item.id === id && item.status === "pending"),
+
+    const selectedMedia = mediaItems.filter((item) =>
+      selectedIds.includes(item.id),
     );
-    if (eligibleIds.length === 0) {
-      messageApi.warning("Chỉ có thể từ chối Media đang chờ duyệt");
+
+    if (selectedMedia.length !== selectedIds.length) {
+      messageApi.warning("Danh sách Media đã thay đổi. Vui lòng chọn lại.");
       return;
     }
-    setRejectionTargetIds(eligibleIds);
+
+    for (const media of selectedMedia) {
+      const reviewError = getMediaReviewError(media);
+
+      if (reviewError) {
+        messageApi.warning(`${media.title}: ${reviewError}`);
+        return;
+      }
+    }
+
+    setRejectionTargetIds(selectedMedia.map((item) => item.id));
+
     setRejectModalOpen(true);
   }, [selectedIds, mediaItems, messageApi]);
   useEffect(() => {
@@ -264,7 +451,10 @@ function SourceMediaPage() {
     setDateRange([null, null]);
     setKeyword("");
     setCurrentPage(1);
-    messageApi.success("Đã làm mới danh sách Media");
+    setSelectedIds([]);
+    setPreviewMediaId(null);
+
+    void fetchMedia();
   };
   const handleToggleSelect = (id: string, checked: boolean) => {
     setSelectedIds((prev) =>
@@ -274,146 +464,601 @@ function SourceMediaPage() {
   const handleOpenDetail = (media: SourceMediaItem) => {
     navigate(`${ROUTES.SOURCE_MEDIA}/${media.id}`);
   };
-  const handleDownloadMedia = (media: SourceMediaItem) => {
-    const link = document.createElement("a");
-    const downloadUrl = media.url ?? media.sourceUrl;
-    if (!downloadUrl || !/^(https?:\/\/|blob:|data:|\/)/i.test(downloadUrl)) {
-      messageApi.warning("Media này chưa có đường dẫn tải xuống hợp lệ");
+  const handleOpenShareMedia = (media: SourceMediaItem) => {
+    if (sharingRef.current) return;
+
+    if (media.status !== "approved") {
+      messageApi.warning("Chỉ có thể chia sẻ Media đã được duyệt.");
       return;
     }
-    link.href = downloadUrl;
-    link.download = media.fileName || media.title;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    messageApi.success(`Đang tải xuống "${media.title}"`);
+
+    if (
+      !media.facilityId ||
+      media.facilityId === "00000000-0000-0000-0000-000000000000"
+    ) {
+      messageApi.warning("Không xác định được cơ sở sở hữu Media.");
+      return;
+    }
+
+    setSharingMedia(media);
   };
-  const handleCreateMediaSubmit = (values: MediaFormValues) => {
-    const type = inferMediaType(values);
-    const sizeMB = values.file
-      ? Math.max(1, Math.round(values.file.size / (1024 * 1024)))
-      : 165;
-    const newItem: SourceMediaItem = {
-      id: `source-media-${Date.now()}`,
-      title: values.title,
-      fileName: values.file?.name ?? values.title,
-      category: values.category,
-      type,
-      contentType: values.contentType,
-      status: "pending",
-      duration: type === "image" ? "00:00:15" : "00:01:30",
-      sizeMB,
-      detailSizeLabel: `${sizeMB}MB`,
-      thumbnail:
-        values.file && values.file.type.startsWith("image/")
-          ? URL.createObjectURL(values.file)
-          : DEFAULT_MEDIA_THUMBNAIL,
-      attachmentOrLink:
-        values.file?.name ?? values.contentValue ?? "Snail.com/tintuc/ttbs.mp4",
-      sourceUrl: values.contentValue ?? undefined,
-      approvedBy: "Tòng Sỹ Nguyên",
-      createdBy: "Tuyết Nguyễn",
-      createdAt: new Date().toISOString(),
-      sharedArea: "Thủ Đức",
-      resolutions: [
-        { label: "4K", state: "processing" },
-        { label: "2K", state: "disabled" },
-        { label: "FHD", state: "ready-blue" },
-        { label: "HD", state: "ready-green" },
-      ],
-    };
-    addMediaItems([newItem]);
-    setCreateModalOpen(false);
-    setCurrentPage(1);
-    messageApi.success(`Đã thêm file media "${values.title}" thành công`);
+  const handleDownloadMedia = async (media: SourceMediaItem) => {
+    const messageKey = `download-media-${media.id}`;
+
+    try {
+      messageApi.loading({
+        key: messageKey,
+        content: "Đang chuẩn bị tải Media...",
+        duration: 0,
+      });
+
+      await downloadMedia({
+        id: media.id,
+        name: media.title,
+        fileName: media.fileName,
+        sourceType: media.sourceType,
+        sourceUrl: media.sourceUrl,
+        url: media.url,
+      });
+
+      messageApi.success({
+        key: messageKey,
+        content:
+          media.sourceType === 1
+            ? "Đã mở đường dẫn Media."
+            : "Đã gửi tệp đến trình duyệt để tải xuống.",
+        duration: 3,
+      });
+    } catch (error) {
+      messageApi.error({
+        key: messageKey,
+        content: getErrorMessage(error, "Không thể tải xuống Media."),
+        duration: 4,
+      });
+    }
   };
-  const handleEditMediaSubmit = (values: MediaFormValues) => {
-    if (!editingMedia) return;
-    updateMediaItem(editingMedia.id, {
-      title: values.title,
-      category: values.category,
-      ...(values.file
-        ? {
-            fileName: values.file.name,
-            attachmentOrLink: values.file.name,
-            sourceUrl: undefined,
+  const handleSaveMedia = async (
+    values: MediaFormValues,
+    currentMedia: SourceMediaItem | null = null,
+  ) => {
+    if (savingRef.current) return;
+
+    const isEdit = currentMedia !== null;
+
+    const mediaName = values.title.trim();
+
+    if (!mediaName) {
+      messageApi.error("Vui lòng nhập tên Media.");
+      return;
+    }
+
+    // Kiểm tra trạng thái khi cập nhật
+    if (currentMedia && currentMedia.status !== "pending") {
+      messageApi.warning("Chỉ có thể chỉnh sửa Media đang chờ duyệt.");
+      return;
+    }
+
+    // Lấy danh mục thực tế từ API
+    const selectedCategory = apiCategories.find(
+      (item) => item.categoryName === values.category,
+    );
+
+    if (!selectedCategory) {
+      messageApi.error("Không tìm thấy lĩnh vực đã chọn.");
+      return;
+    }
+
+    // Khi cập nhật phải giữ nguyên cơ sở sở hữu Media
+    const facilityId = currentMedia
+      ? currentMedia.facilityId
+      : currentUserFacilityId;
+    if (!facilityId || facilityId === "00000000-0000-0000-0000-000000000000") {
+      messageApi.error("Không xác định được cơ sở của Media.");
+      return;
+    }
+
+    // Không thay đổi phương thức nguồn khi cập nhật
+    const contentType = currentMedia
+      ? currentMedia.contentType
+      : values.contentType;
+
+    if (!contentType) {
+      messageApi.error("Không xác định được phương thức Media.");
+      return;
+    }
+
+    if (contentType === "file" && !isEdit && !values.file) {
+      messageApi.error("Vui lòng chọn tệp Media.");
+      return;
+    }
+
+    const uploadMessageKey = `source-media-upload-${facilityId}`;
+
+    const isUploading = contentType === "file" && !isEdit;
+
+    savingRef.current = true;
+    setSaving(true);
+
+    try {
+      // ==========================================
+      // 1. Thêm mới Media từ tệp
+      // ==========================================
+      if (isUploading) {
+        if (!values.file) {
+          throw new Error("Vui lòng chọn tệp Media.");
+        }
+
+        messageApi.loading({
+          key: uploadMessageKey,
+          content: "Đang chuẩn bị tải tệp...",
+          duration: 0,
+        });
+
+        // Lấy tổ chức của cơ sở
+        const facilityResult = await facilityApi.getById(facilityId);
+
+        if (!facilityResult.success || !facilityResult.data?.organizationId) {
+          throw new Error("Không xác định được tổ chức của cơ sở.");
+        }
+
+        await uploadMediaFile({
+          file: values.file,
+          mediaName,
+          organizationId: facilityResult.data.organizationId,
+          facilityId,
+          categoryId: selectedCategory.id,
+
+          onProgress: (progress) => {
+            messageApi.loading({
+              key: uploadMessageKey,
+              content:
+                progress >= 99
+                  ? "Đang hoàn tất xử lý tệp..."
+                  : `Đang tải tệp: ${Math.floor(progress)}%`,
+              duration: 0,
+            });
+          },
+        });
+
+        messageApi.success({
+          key: uploadMessageKey,
+          content: "Thêm Media thành công!",
+          duration: 3,
+        });
+      } else {
+        let fileType: string;
+        let sourceType: number;
+
+        const contentValue = values.contentValue?.trim() ?? "";
+
+        const sourceData: {
+          sourceUrl: string | null;
+          url: string | null;
+          frequencyHz: number | null;
+        } = {
+          sourceUrl: null,
+          url: null,
+          frequencyHz: null,
+        };
+
+        switch (contentType) {
+          // Cập nhật thông tin Media dạng tệp
+          case "file": {
+            if (!currentMedia) {
+              throw new Error("Không xác định được Media.");
+            }
+
+            fileType = currentMedia.fileType ?? "";
+
+            if (
+              !["image", "audio", "video"].includes(
+                fileType.trim().toLowerCase(),
+              )
+            ) {
+              throw new Error("Không xác định được loại tệp Media.");
+            }
+
+            sourceType = 0;
+            break;
           }
-        : {}),
-    });
-    setEditingMedia(null);
-    messageApi.success(`Đã cập nhật file media "${values.title}" thành công`);
+
+          // URL Download
+          case "url": {
+            fileType = currentMedia
+              ? (currentMedia.fileType ?? values.fileType ?? "")
+              : (values.fileType ?? "");
+
+            if (!["Image", "Audio", "Video"].includes(fileType)) {
+              throw new Error("Vui lòng chọn loại Media hợp lệ.");
+            }
+
+            if (!/^https?:\/\//i.test(contentValue)) {
+              throw new Error(
+                "URL Download phải bắt đầu bằng http:// hoặc https://.",
+              );
+            }
+
+            sourceType = 1;
+            sourceData.sourceUrl = contentValue;
+
+            break;
+          }
+
+          // Stream URL
+          case "live": {
+            if (!/^https?:\/\//i.test(contentValue)) {
+              throw new Error(
+                "Stream URL phải bắt đầu bằng http:// hoặc https://.",
+              );
+            }
+
+            fileType = "LiveStream";
+            sourceType = 2;
+            sourceData.url = contentValue;
+
+            break;
+          }
+
+          // Tần số
+          case "frequency": {
+            const frequency = Number(contentValue);
+
+            if (!Number.isFinite(frequency) || frequency <= 0) {
+              throw new Error("Tần số phải lớn hơn 0.");
+            }
+
+            fileType = "Frequency";
+            sourceType = 3;
+            sourceData.frequencyHz = frequency;
+
+            break;
+          }
+
+          default:
+            throw new Error("Phương thức nguồn Media không hợp lệ.");
+        }
+
+        // Kiểm tra phương thức nguồn khi cập nhật
+        if (currentMedia && currentMedia.sourceType !== sourceType) {
+          throw new Error("Không được thay đổi phương thức nguồn Media.");
+        }
+
+        const payload: CreateMediaRequest = {
+          mediaName,
+          fileType,
+          sourceType,
+          facilityId,
+          categoryId: selectedCategory.id,
+          ...sourceData,
+        };
+
+        if (currentMedia) {
+          await mediaApi.update(currentMedia.id, payload);
+
+          messageApi.success("Cập nhật Media thành công!");
+        } else {
+          await mediaApi.create(payload);
+
+          messageApi.success("Thêm Media thành công!");
+        }
+      }
+
+      if (mountedRef.current) {
+        setCreateModalOpen(false);
+        setEditingMedia(null);
+        setCurrentPage(1);
+
+        await fetchMedia();
+      }
+    } catch (error) {
+      console.error("Lỗi khi lưu Media:", error);
+
+      const errorMessage = getErrorMessage(
+        error,
+        isEdit ? "Không thể cập nhật Media." : "Không thể thêm Media.",
+      );
+
+      if (isUploading) {
+        messageApi.error({
+          key: uploadMessageKey,
+          content: errorMessage,
+          duration: 5,
+        });
+      } else {
+        messageApi.error(errorMessage);
+      }
+    } finally {
+      savingRef.current = false;
+
+      if (mountedRef.current) {
+        setSaving(false);
+      }
+    }
   };
-  const handleShareMediaSubmit = (
+
+  // Thêm mới Media
+  const handleCreateMediaSubmit = async (values: MediaFormValues) => {
+    await handleSaveMedia(values);
+  };
+
+  // Cập nhật Media
+  const handleEditMediaSubmit = async (values: MediaFormValues) => {
+    if (!editingMedia) return;
+
+    await handleSaveMedia(values, editingMedia);
+  };
+  const handleShareMediaSubmit = async (
     media: SourceMediaItem,
     facilityIds: string[],
-  ) => {
-    const names = facilityIds
-      .map((id) => SHARE_FACILITY_NAME_MAP[id] ?? id)
-      .join(", ");
-    updateMediaItem(media.id, {
-      sharedFacilityIds: facilityIds,
-      sharedArea: names || media.sharedArea,
-    });
-    setSharingMedia(null);
-    messageApi.success(
-      `Đã chia sẻ "${media.title}" đến ${facilityIds.length} cơ sở thành công`,
+  ): Promise<ShareMediaResult | undefined> => {
+    if (sharingRef.current) return;
+
+    const uniqueFacilityIds = [...new Set(facilityIds)].filter(
+      (id) => id.trim() !== "",
     );
+
+    if (uniqueFacilityIds.length === 0) {
+      messageApi.warning("Vui lòng chọn cơ sở cần chia sẻ.");
+      return;
+    }
+
+    // Kiểm tra lại Media từ danh sách hiện tại
+    const currentMedia = mediaItems.find((item) => item.id === media.id);
+
+    if (!currentMedia) {
+      messageApi.warning(
+        "Media không còn tồn tại trong danh sách. Vui lòng tải lại.",
+      );
+      return;
+    }
+
+    if (currentMedia.status !== "approved") {
+      messageApi.warning("Chỉ có thể chia sẻ Media đã được duyệt.");
+      return;
+    }
+
+    if (
+      !currentMedia.facilityId ||
+      currentMedia.facilityId === "00000000-0000-0000-0000-000000000000"
+    ) {
+      messageApi.warning("Không xác định được cơ sở sở hữu Media.");
+      return;
+    }
+
+    if (uniqueFacilityIds.includes(currentMedia.facilityId)) {
+      messageApi.warning("Không thể chia sẻ Media đến chính cơ sở sở hữu.");
+      return;
+    }
+
+    sharingRef.current = true;
+    setSharing(true);
+
+    try {
+      const { successIds, failures } = await mediaApi.share(
+        currentMedia.id,
+        uniqueFacilityIds,
+      );
+
+      if (!mountedRef.current) return;
+
+      // Thông báo các cơ sở chia sẻ thành công
+      if (successIds.length > 0) {
+        messageApi.success(
+          `Đã chia sẻ "${currentMedia.title}" đến ${successIds.length} cơ sở thành công.`,
+        );
+      }
+
+      // Thông báo các cơ sở chia sẻ thất bại
+      if (failures.length > 0) {
+        messageApi.error(
+          `${failures.length} cơ sở chia sẻ thất bại. ${failures[0].message}`,
+        );
+      }
+
+      // Đóng popup nếu tất cả request thành công
+      if (successIds.length > 0 && failures.length === 0) {
+        setSharingMedia(null);
+      }
+
+      // Đồng bộ lại dữ liệu từ Backend
+      if (successIds.length > 0) {
+        await fetchMedia();
+      }
+      return { successIds, failures };
+    } catch (error) {
+      console.error("Lỗi API chia sẻ Media:", error);
+
+      if (mountedRef.current) {
+        messageApi.error(getErrorMessage(error, "Không thể chia sẻ Media."));
+      }
+    } finally {
+      sharingRef.current = false;
+
+      if (mountedRef.current) {
+        setSharing(false);
+      }
+    }
   };
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (deleteTargetIds.length === 0) return;
     const count = deleteTargetIds.length;
-    deleteMediaByIds(deleteTargetIds);
-    setSelectedIds((prev) =>
-      prev.filter((id) => !deleteTargetIds.includes(id)),
-    );
-    if (previewMediaId && deleteTargetIds.includes(previewMediaId)) {
-      setPreviewMediaId(null);
+    try {
+      await Promise.all(deleteTargetIds.map((id) => mediaApi.delete(id)));
+      messageApi.success(
+        count === 1
+          ? "Đã xóa file media thành công"
+          : `Đã xóa ${count} file media thành công`,
+      );
+      fetchMedia();
+      setSelectedIds((prev) =>
+        prev.filter((id) => !deleteTargetIds.includes(id)),
+      );
+      if (previewMediaId && deleteTargetIds.includes(previewMediaId)) {
+        setPreviewMediaId(null);
+      }
+    } catch (err: any) {
+      console.error("Lỗi API xóa media:", err);
+      messageApi.error(
+        `Không thể xóa file media: ${err?.response?.data?.message || err?.message || "Lỗi máy chủ"}`,
+      );
     }
     setDeleteTargetIds([]);
-    messageApi.success(`Đã xóa ${count} nguồn media thành công`);
   };
-  const handleConfirmApprove = () => {
-    if (approvalTargetIds.length === 0) {
+  const handleReviewMedia = async (
+    ids: string[],
+    action: "approve" | "reject",
+    reason?: string,
+  ) => {
+    if (reviewingRef.current) return;
+
+    if (ids.length === 0) return;
+
+    const selectedMedia = mediaItems.filter((item) => ids.includes(item.id));
+
+    if (selectedMedia.length !== ids.length) {
+      messageApi.warning("Danh sách Media đã thay đổi. Vui lòng chọn lại.");
+      return;
+    }
+
+    // Kiểm tra lại quyền trước khi gửi API
+    for (const media of selectedMedia) {
+      const reviewError = getMediaReviewError(media);
+
+      if (reviewError) {
+        messageApi.warning(`${media.title}: ${reviewError}`);
+        return;
+      }
+    }
+
+    const trimmedReason = reason?.trim() ?? "";
+
+    if (action === "reject" && !trimmedReason) {
+      messageApi.warning("Vui lòng nhập lý do từ chối duyệt.");
+      return;
+    }
+
+    reviewingRef.current = true;
+    setReviewing(true);
+
+    const actionLabel = action === "approve" ? "Phê duyệt" : "Từ chối duyệt";
+
+    try {
+      const results = await Promise.allSettled(
+        selectedMedia.map((media) =>
+          action === "approve"
+            ? mediaApi.approve(media.id)
+            : mediaApi.reject(media.id, {
+                rejectionReason: trimmedReason,
+              }),
+        ),
+      );
+
+      const successIds: string[] = [];
+
+      const failedItems: {
+        id: string;
+        title: string;
+        error: string;
+      }[] = [];
+
+      results.forEach((result, index) => {
+        const media = selectedMedia[index];
+
+        if (result.status === "fulfilled") {
+          successIds.push(media.id);
+        } else {
+          failedItems.push({
+            id: media.id,
+            title: media.title,
+            error: getErrorMessage(result.reason, `${actionLabel} thất bại.`),
+          });
+        }
+      });
+
+      if (!mountedRef.current) return;
+
+      // Thông báo kết quả thành công
+      if (successIds.length > 0) {
+        messageApi.success(
+          `${actionLabel} thành công ${successIds.length} Media.`,
+        );
+      }
+
+      // Thông báo các Media xử lý thất bại
+      if (failedItems.length > 0) {
+        messageApi.error(
+          `${failedItems.length} Media xử lý thất bại. ${failedItems[0].title}: ${failedItems[0].error}`,
+        );
+      }
+
+      // Bỏ chọn những Media đã xử lý thành công
+      setSelectedIds((prev) => prev.filter((id) => !successIds.includes(id)));
+
+      // Đóng modal
       setApproveModalOpen(false);
-      return;
-    }
-    updateApproval(approvalTargetIds, "approved");
-    setSelectedIds((prev) =>
-      prev.filter((id) => !approvalTargetIds.includes(id)),
-    );
-    messageApi.success(
-      `Đã phê duyệt ${approvalTargetIds.length} media file thành công`,
-    );
-    setApprovalTargetIds([]);
-    setApproveModalOpen(false);
-  };
-  const handleConfirmReject = (reason: string) => {
-    if (rejectionTargetIds.length === 0) {
       setRejectModalOpen(false);
+
+      setApprovalTargetIds([]);
+      setRejectionTargetIds([]);
+
+      // Luôn tải lại danh sách để đồng bộ Backend
+      await fetchMedia();
+    } catch (error) {
+      if (mountedRef.current) {
+        messageApi.error(
+          getErrorMessage(
+            error,
+            `Không thể ${actionLabel.toLowerCase()} Media.`,
+          ),
+        );
+      }
+    } finally {
+      reviewingRef.current = false;
+
+      if (mountedRef.current) {
+        setReviewing(false);
+      }
+    }
+  };
+
+  // Xác nhận phê duyệt
+  const handleConfirmApprove = async () => {
+    await handleReviewMedia(approvalTargetIds, "approve");
+  };
+
+  // Xác nhận từ chối duyệt
+  const handleConfirmReject = async (reason: string) => {
+    await handleReviewMedia(rejectionTargetIds, "reject", reason);
+  };
+
+  const handleApproveSingle = (media: SourceMediaItem) => {
+    if (reviewingRef.current) return;
+
+    const reviewError = getMediaReviewError(media);
+
+    if (reviewError) {
+      messageApi.warning(reviewError);
       return;
     }
-    updateApproval(rejectionTargetIds, "rejected", reason);
-    setSelectedIds((prev) =>
-      prev.filter((id) => !rejectionTargetIds.includes(id)),
-    );
-    messageApi.success(
-      `Đã từ chối duyệt ${rejectionTargetIds.length} media file`,
-    );
-    setRejectionTargetIds([]);
-    setRejectModalOpen(false);
-  };
-  const handleApproveSingle = (media: SourceMediaItem) => {
-    if (media.status !== "pending") return;
+
     setApprovalTargetIds([media.id]);
     setApproveModalOpen(true);
   };
+
   const handleRejectSingle = (media: SourceMediaItem) => {
-    if (media.status !== "pending") return;
+    if (reviewingRef.current) return;
+
+    const reviewError = getMediaReviewError(media);
+
+    if (reviewError) {
+      messageApi.warning(reviewError);
+      return;
+    }
+
     setRejectionTargetIds([media.id]);
     setRejectModalOpen(true);
   };
+
   const handleDeleteSingle = (media: SourceMediaItem) => {
     setDeleteTargetIds([media.id]);
   };
@@ -429,14 +1074,6 @@ function SourceMediaPage() {
               Danh sách Media cơ sở đang quản lý
             </h2>
             <div className="source-media-panel__header-actions">
-              <button
-                type="button"
-                className="source-media-panel__storage-btn"
-                title="Kiểm tra cảnh báo dung lượng lưu trữ"
-                onClick={() => setStorageFullModalOpen(true)}>
-                <HardDrive size={15} />
-                <span>Dung lượng lưu trữ</span>
-              </button>
               <AppIconButton
                 icon={<RefreshCw size={20} />}
                 tooltip="Làm mới danh sách"
@@ -520,7 +1157,18 @@ function SourceMediaPage() {
               </AppFilterField>
             </AppFilter>
           </div>
-          {paginatedMedia.length > 0 ? (
+          {loading ? (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "center",
+                minHeight: 320,
+                width: "100%",
+              }}>
+              <Spin size="large" tip="Đang tải danh sách Media..." />
+            </div>
+          ) : paginatedMedia.length > 0 ? (
             <div
               className={[
                 "source-media-grid",
@@ -540,7 +1188,7 @@ function SourceMediaPage() {
                   onEdit={(item) => setEditingMedia(item)}
                   onApprove={handleApproveSingle}
                   onReject={handleRejectSingle}
-                  onShare={(item) => setSharingMedia(item)}
+                  onShare={handleOpenShareMedia}
                   onDownload={handleDownloadMedia}
                   onDelete={handleDeleteSingle}
                 />
@@ -563,12 +1211,7 @@ function SourceMediaPage() {
         {previewMedia && (
           <MediaPreview
             key={previewMedia.id}
-            media={{
-              ...previewMedia,
-              contentValue: previewMedia.attachmentOrLink,
-              sharedLocations: previewMedia.sharedArea,
-              durationSeconds: parseDurationSeconds(previewMedia.duration),
-            }}
+            media={previewMedia}
             onClose={() => setPreviewMediaId(null)}
           />
         )}
@@ -577,39 +1220,37 @@ function SourceMediaPage() {
         open={createModalOpen}
         mode="create"
         categories={categoryList}
-        onCancel={() => setCreateModalOpen(false)}
+        loading={saving}
+        onCancel={() => {
+          if (!savingRef.current) {
+            setCreateModalOpen(false);
+          }
+        }}
         onSubmit={handleCreateMediaSubmit}
       />
+
       <MediaFormModal
         open={editingMedia !== null}
         mode="edit"
-        initialValues={
-          editingMedia
-            ? {
-                ...editingMedia,
-                contentType: editingMedia.contentType,
-                contentValue: editingMedia.attachmentOrLink,
-                fileType:
-                  editingMedia.type === "image"
-                    ? "Image"
-                    : editingMedia.type === "audio"
-                      ? "Audio"
-                      : "Video",
-              }
-            : null
-        }
+        initialValues={editingMedia}
         categories={categoryList}
-        onCancel={() => setEditingMedia(null)}
+        loading={saving}
+        onCancel={() => {
+          if (!savingRef.current) {
+            setEditingMedia(null);
+          }
+        }}
         onSubmit={handleEditMediaSubmit}
       />
       <SourceMediaShareModal
         media={sharingMedia}
-        onCancel={() => setSharingMedia(null)}
+        loading={sharing}
+        onCancel={() => {
+          if (!sharingRef.current) {
+            setSharingMedia(null);
+          }
+        }}
         onShare={handleShareMediaSubmit}
-      />
-      <SourceMediaPlayerModal
-        item={playingMedia}
-        onClose={() => setPlayingMedia(null)}
       />
       <AppConfirmModal
         open={deleteTargetIds.length > 0}
@@ -632,31 +1273,26 @@ function SourceMediaPage() {
         type="success"
         title="Xác nhận duyệt media file"
         description="Media file bạn chọn sẽ được phê duyệt."
-        confirmText="Tiếp tục"
+        confirmText={reviewing ? "Đang xử lý..." : "Tiếp tục"}
         cancelText="Hủy"
         onConfirm={handleConfirmApprove}
-        onCancel={() => setApproveModalOpen(false)}
+        onCancel={() => {
+          if (!reviewingRef.current) {
+            setApproveModalOpen(false);
+            setApprovalTargetIds([]);
+          }
+        }}
       />
       <MediaRejectModal
         open={rejectModalOpen}
-        onCancel={() => setRejectModalOpen(false)}
-        onConfirm={async (reason) => {
-          handleConfirmReject(reason);
+        loading={reviewing}
+        onCancel={() => {
+          if (!reviewingRef.current) {
+            setRejectModalOpen(false);
+            setRejectionTargetIds([]);
+          }
         }}
-      />
-      <AppConfirmModal
-        open={storageFullModalOpen}
-        type="delete"
-        icon={<AlertTriangle size={40} strokeWidth={2} />}
-        title="Bạn đã hết dung lượng lưu trữ"
-        description="Hãy thay đổi gói cước khác hoặc giải phóng kho media file để tải media mới."
-        cancelText="Hủy"
-        confirmText="Nâng cấp"
-        onCancel={() => setStorageFullModalOpen(false)}
-        onConfirm={() => {
-          setStorageFullModalOpen(false);
-          navigate(`${ROUTES.PROFILE}/renewal-history`);
-        }}
+        onConfirm={handleConfirmReject}
       />
     </div>
   );

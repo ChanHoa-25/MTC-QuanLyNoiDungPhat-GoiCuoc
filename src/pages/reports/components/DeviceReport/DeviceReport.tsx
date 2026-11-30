@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 import type { Dayjs } from "dayjs";
 
@@ -16,6 +16,7 @@ import AppTable from "../../../../components/common/AppTable";
 import AppTableActions from "../../../../components/common/AppTableActions";
 
 import { useActionPanel } from "../../../../contexts/ActionPanelContext";
+import { useFacility } from "../../../../contexts/FacilityContext";
 
 import ReportCharts from "../ReportCharts/ReportCharts";
 
@@ -25,13 +26,16 @@ import type {
   ReportCircleData,
 } from "../ReportCharts/ReportCharts";
 
-import {
-  deviceReportsMock,
-  deviceBroadcastStatisticsMock,
-  deviceCircleStatisticsMock,
-} from "../../data/deviceReports.mock";
+import { reportApi } from "../../../../api/reportApi";
+import type {
+  DeviceReportItem,
+  DeviceBroadcastStatistic,
+  DeviceCircleStatistic,
+} from "../../types/deviceReport.types";
 
-import type { DeviceReportItem } from "../../types/deviceReport.types";
+import ReportDetailModal from "../ReportDetailModal/ReportDetailModal";
+import { exportToCsv } from "../../../../utils/exportCsv";
+import { ROUTES } from "../../../../constants/route.constants";
 
 import "./DeviceReport.css";
 
@@ -61,89 +65,105 @@ const deviceBarSeries: ReportBarSeries[] = [
 
 function DeviceReport() {
   const { setActions } = useActionPanel();
+  const { selectedFacility: currentFacility } = useFacility();
+
+  const [reports, setReports] = useState<DeviceReportItem[]>([]);
+  const [statistics, setStatistics] = useState<DeviceBroadcastStatistic[]>([]);
+  const [circles, setCircles] = useState<DeviceCircleStatistic[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
 
   // Bộ lọc ngày, giờ và cơ sở
-  const [selectedDate, setSelectedDate] = useState<Dayjs | null>(
-    dayjs("2021-10-10"),
-  );
-
-  const [selectedTime, setSelectedTime] = useState<Dayjs | null>(
-    dayjs().hour(14).minute(4).second(30),
-  );
-
+  const [selectedDate, setSelectedDate] = useState<Dayjs | null>(null);
+  const [selectedTime, setSelectedTime] = useState<Dayjs | null>(null);
   const [selectedFacility, setSelectedFacility] = useState("all");
 
   // Phân trang
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
-  // Đăng ký nút xuất báo cáo với MainLayout
+  // Modal chi tiết
+  const [detailItem, setDetailItem] = useState<DeviceReportItem | null>(null);
+  const [isDetailOpen, setIsDetailOpen] = useState(false);
+
+  // Nạp dữ liệu báo cáo thiết bị từ API
   useEffect(() => {
-    setActions([
-      {
-        key: "export",
-        icon: <FileInput size={24} color="#F26D21" />,
-        tooltip: "Xuất báo cáo",
-        onClick: () => {
-          message.info("Chức năng xuất báo cáo sẽ được tích hợp sau.");
-        },
-      },
-    ]);
+    let isMounted = true;
+    const fetchReport = async () => {
+      try {
+        setLoading(true);
+        const data = await reportApi.getDeviceReports({
+          organizationId: currentFacility?.organizationId || undefined,
+          date: selectedDate,
+          time: selectedTime,
+        });
+
+        if (isMounted) {
+          setReports(data.items);
+          setStatistics(data.stats);
+          setCircles(data.circleStats);
+        }
+      } catch (err) {
+        console.error("Lỗi khi tải báo cáo thiết bị:", err);
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchReport();
 
     return () => {
-      setActions([]);
+      isMounted = false;
     };
-  }, [setActions]);
+  }, [currentFacility?.organizationId, selectedDate, selectedTime]);
 
   // Danh sách cơ sở cho bộ lọc
   const facilityOptions = useMemo(
     () => [
-      {
-        label: "Tất cả",
-        value: "all",
-      },
-      ...deviceReportsMock.map((item) => ({
+      { label: "Tất cả", value: "all" },
+      ...reports.map((item) => ({
         label: item.facilityName,
         value: item.facilityName,
       })),
     ],
-    [],
+    [reports],
   );
 
-  // Lọc dữ liệu bảng theo cơ sở
+  // Lọc bảng theo cơ sở
   const filteredReports = useMemo(() => {
     if (selectedFacility === "all") {
-      return deviceReportsMock;
+      return reports;
     }
 
-    return deviceReportsMock.filter(
+    return reports.filter(
       (item) => item.facilityName === selectedFacility,
     );
-  }, [selectedFacility]);
+  }, [reports, selectedFacility]);
 
-  // Lọc dữ liệu biểu đồ cột
+  // Lọc dữ liệu biểu đồ cột theo danh sách cơ sở
   const filteredStatistics = useMemo(() => {
     const facilityNames = new Set(
       filteredReports.map((item) => item.facilityName),
     );
 
-    return deviceBroadcastStatisticsMock.filter((item) =>
+    return statistics.filter((item) =>
       facilityNames.has(item.facilityName),
     );
-  }, [filteredReports]);
+  }, [filteredReports, statistics]);
 
-  // Lọc dữ liệu biểu đồ tròn
+  // Lọc dữ liệu biểu đồ tròn theo danh sách cơ sở
   const filteredCircles = useMemo(() => {
     const facilityNames = new Set(
       filteredReports.map((item) => item.facilityName),
     );
 
-    return deviceCircleStatisticsMock.filter((item) =>
+    return circles.filter((item) =>
       facilityNames.has(item.facilityName),
     );
-  }, [filteredReports]);
+  }, [filteredReports, circles]);
 
-  // Chuyển dữ liệu biểu đồ cột sang cấu trúc chung
+  // Chuyển dữ liệu biểu đồ cột sang cấu trúc dùng chung
   const deviceBarData: ReportBarData[] = useMemo(
     () =>
       filteredStatistics.map((item) => ({
@@ -156,7 +176,7 @@ function DeviceReport() {
     [filteredStatistics],
   );
 
-  // Chuyển dữ liệu biểu đồ tròn sang cấu trúc chung
+  // Chuyển dữ liệu biểu đồ tròn sang cấu trúc dùng chung
   const deviceCircleData: ReportCircleData[] = useMemo(
     () =>
       filteredCircles.map((item) => ({
@@ -169,12 +189,73 @@ function DeviceReport() {
     [filteredCircles],
   );
 
-  // Xử lý xem chi tiết thiết bị theo cơ sở
+  // Xử lý xuất báo cáo CSV
+  const handleExport = useCallback(() => {
+    if (filteredReports.length === 0) {
+      message.warning("Không có dữ liệu thiết bị để xuất báo cáo");
+      return;
+    }
+
+    const headers = [
+      "STT",
+      "Mã cơ sở",
+      "Tên cơ sở",
+      "Số lượng thiết bị",
+      "Số lượng thiết bị khác",
+      "Bản tin đang phát",
+      "Bản tin đã hủy",
+      "Bản tin đã phát xong",
+      "Bản tin chưa đến lịch",
+    ];
+
+    const rows = filteredReports.map((item, index) => {
+      const stat = statistics.find((s) => s.facilityName === item.facilityName);
+      return [
+        index + 1,
+        item.id,
+        item.facilityName,
+        item.deviceCount,
+        item.otherDeviceCount,
+        stat?.playing ?? 0,
+        stat?.cancelled ?? 0,
+        stat?.completed ?? 0,
+        stat?.unscheduled ?? 0,
+      ];
+    });
+
+    const filename = `Bao_cao_thiet_bi_${dayjs().format("YYYYMMDD_HHmmss")}.csv`;
+    exportToCsv(filename, headers, rows);
+    message.success("Xuất báo cáo thiết bị thành công!");
+  }, [filteredReports, statistics]);
+
+  // Đăng ký nút xuất báo cáo với MainLayout
+  useEffect(() => {
+    setActions([
+      {
+        key: "export",
+        icon: <FileInput size={24} color="#F26D21" />,
+        tooltip: "Xuất báo cáo",
+        onClick: handleExport,
+      },
+    ]);
+
+    return () => {
+      setActions([]);
+    };
+  }, [setActions, handleExport]);
+
+  // Xem chi tiết
   const handleViewDetail = (record: DeviceReportItem) => {
-    message.info(`Xem chi tiết thiết bị tại: ${record.facilityName}`);
+    setDetailItem(record);
+    setIsDetailOpen(true);
   };
 
-  // Cấu hình các cột bảng
+  const selectedDeviceStat = useMemo(() => {
+    if (!detailItem) return null;
+    return statistics.find((s) => s.facilityName === detailItem.facilityName);
+  }, [detailItem, statistics]);
+
+  // Cấu hình bảng
   const columns: ColumnsType<DeviceReportItem> = [
     {
       title: "STT",
@@ -207,14 +288,14 @@ function DeviceReport() {
     {
       title: "Chi tiết",
       key: "actions",
-      width: 80,
+      width: 70,
       align: "center",
       render: (_value, record) => (
         <AppTableActions
           actions={[
             {
               key: "detail",
-              icon: <Info size={20} color="#F26D21" />,
+              icon: <Info size={24} color="#F26D21" />,
               tooltip: "Xem chi tiết",
               onClick: () => handleViewDetail(record),
             },
@@ -226,69 +307,68 @@ function DeviceReport() {
 
   return (
     <div className="device-report">
-      {/* Tiêu đề */}
-      <h2 className="device-report__heading">
-        Báo cáo số lượng thiết bị theo nhà cung cấp
-      </h2>
+      <div className="device-report__layout">
+        {/* Bên trái: Bộ lọc và bảng dữ liệu */}
+        <div className="device-report__left">
+          <AppFilter
+            showActions={false}
+            gap={16}
+            className="device-report__filters">
+            <AppFilterField width={143}>
+              <label className="device-report__label">Chọn ngày</label>
 
-      {/* Bộ lọc */}
-      <AppFilter showActions={false} className="device-report__filter">
-        <AppFilterField width={180}>
-          <label className="device-report__label">Chọn ngày</label>
+              <AppDatePicker
+                width="100%"
+                value={selectedDate}
+                onChange={(date) => setSelectedDate(date)}
+              />
+            </AppFilterField>
 
-          <AppDatePicker
-            width="100%"
-            value={selectedDate}
-            onChange={(date) => setSelectedDate(date)}
-          />
-        </AppFilterField>
+            <AppFilterField width={143}>
+              <label className="device-report__label">Chọn giờ</label>
 
-        <AppFilterField width={190}>
-          <label className="device-report__label">Chọn giờ</label>
+              <AppTimePicker
+                width="100%"
+                value={selectedTime}
+                format="HH:mm:ss"
+                onChange={(time) => setSelectedTime(time)}
+              />
+            </AppFilterField>
 
-          <AppTimePicker
-            width="100%"
-            value={selectedTime}
-            format="HH:mm:ss"
-            onChange={(time) => setSelectedTime(time)}
-          />
-        </AppFilterField>
+            <AppFilterField width={143}>
+              <label className="device-report__label">Cơ sở</label>
 
-        <AppFilterField width={180}>
-          <label className="device-report__label">Cơ sở</label>
+              <AppSelect
+                width="100%"
+                value={selectedFacility}
+                options={facilityOptions}
+                onChange={setSelectedFacility}
+              />
+            </AppFilterField>
+          </AppFilter>
 
-          <AppSelect
-            width="100%"
-            value={selectedFacility}
-            options={facilityOptions}
-            onChange={(value) => {
-              setSelectedFacility(String(value));
-              setCurrentPage(1);
-            }}
-          />
-        </AppFilterField>
-      </AppFilter>
+          {/* Bảng báo cáo */}
+          <div className="device-report__table-section">
+            <h3 className="device-report__heading">Báo cáo về thiết bị</h3>
 
-      {/* Nội dung báo cáo */}
-      <div className="device-report__body">
-        {/* Bảng thống kê bên trái */}
-        <div className="device-report__table">
-          <AppTable<DeviceReportItem>
-            columns={columns}
-            dataSource={filteredReports}
-            rowKey="id"
-            selectable={false}
-            pagination={{
-              current: currentPage,
-              pageSize,
-              total: filteredReports.length,
-              onChange: (page) => setCurrentPage(page),
-            }}
-          />
+            <AppTable<DeviceReportItem>
+              columns={columns}
+              dataSource={filteredReports}
+              rowKey="id"
+              selectable={false}
+              loading={loading}
+              pagination={{
+                current: currentPage,
+                pageSize,
+                total: filteredReports.length,
+                onChange: (page) => setCurrentPage(page),
+              }}
+            />
+          </div>
         </div>
 
-        {/* Biểu đồ dùng chung bên phải */}
-        <div className="device-report__charts">
+        {/* Bên phải: Biểu đồ dùng chung */}
+        <div className="device-report__right">
           <ReportCharts
             barData={deviceBarData}
             barSeries={deviceBarSeries}
@@ -296,6 +376,42 @@ function DeviceReport() {
           />
         </div>
       </div>
+
+      {/* Modal xem chi tiết */}
+      {detailItem && (
+        <ReportDetailModal
+          visible={isDetailOpen}
+          onClose={() => setIsDetailOpen(false)}
+          title="Chi tiết Báo cáo Thiết bị"
+          facilityName={detailItem.facilityName}
+          details={[
+            { label: "Mã cơ sở", value: detailItem.id },
+            { label: "Số lượng thiết bị", value: detailItem.deviceCount },
+            {
+              label: "Số lượng thiết bị khác",
+              value: detailItem.otherDeviceCount,
+            },
+            {
+              label: "Bản tin đang phát",
+              value: selectedDeviceStat?.playing ?? 0,
+            },
+            {
+              label: "Bản tin đã hủy",
+              value: selectedDeviceStat?.cancelled ?? 0,
+            },
+            {
+              label: "Bản tin đã phát xong",
+              value: selectedDeviceStat?.completed ?? 0,
+            },
+            {
+              label: "Bản tin chưa đến lịch",
+              value: selectedDeviceStat?.unscheduled ?? 0,
+            },
+          ]}
+          targetRoute={ROUTES.DEVICES}
+          targetRouteLabel="Đến Quản lý thiết bị"
+        />
+      )}
     </div>
   );
 }

@@ -84,6 +84,19 @@ export const userApi = {
 
     return response.data.data;
   },
+  getById: async (id: string): Promise<UserDto> => {
+    const response = await axiosInstance.get<ApiResponse<UserDto>>(
+      `/Users/${id}`,
+    );
+
+    if (!response.data.success || !response.data.data) {
+      throw new Error(
+        response.data.message || "Không thể tải thông tin tài khoản.",
+      );
+    }
+
+    return response.data.data;
+  },
   create: async (data: CreateUserDto): Promise<void> => {
     const response = await axiosInstance.post<ApiResponse<unknown>>(
       "/Users",
@@ -111,6 +124,18 @@ export const userApi = {
 
     if (response.data?.success === false) {
       throw new Error(response.data.message || "Không thể xóa tài khoản");
+    }
+  },
+  updateStatus: async (id: string, isActive: boolean): Promise<void> => {
+    const response = await axiosInstance.patch<ApiResponse<unknown>>(
+      `/Users/${id}/status`,
+      { isActive },
+    );
+
+    if (response.data?.success === false) {
+      throw new Error(
+        response.data.message || "Không thể cập nhật trạng thái tài khoản",
+      );
     }
   },
 };

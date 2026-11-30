@@ -5,6 +5,9 @@ export const ROUTES = {
   RESET_PASSWORD: "/reset-password",
 
   DASHBOARD: "/dashboard",
+  DASHBOARD_FACILITIES: "/dashboard/facilities",
+  DASHBOARD_DEVICES: "/dashboard/devices",
+  DASHBOARD_BROADCASTS: "/dashboard/broadcasts",
 
   PROFILE: "/profile",
   EDIT_PROFILE: "/profile/edit",
@@ -20,6 +23,7 @@ export const ROUTES = {
   SOURCE_SHARED: "/sources/shared",
 
   BROADCASTS: "/broadcasts",
+  BROADCAST_APPROVE: "/broadcasts/:id/approve",
 
   REPORTS: "/reports",
 

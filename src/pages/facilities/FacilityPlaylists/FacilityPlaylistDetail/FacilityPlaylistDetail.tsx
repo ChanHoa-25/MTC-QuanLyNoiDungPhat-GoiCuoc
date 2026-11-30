@@ -1,66 +1,52 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Empty } from "antd";
+import { Alert, Empty, Spin } from "antd";
+import { isAxiosError } from "axios";
 
 import PlaylistDetail from "../../../../components/playlists/PlaylistDetail/PlaylistDetail";
+
 import type {
   PlaylistDetailInfo,
   PlaylistSource,
 } from "../../../../components/playlists/PlaylistDetail/PlaylistDetail";
 
-import { createFacilityPlaylistsMock } from "../../data/facilitiesPlaylists.mock";
-import type { FacilityPlaylist } from "../../types/facilityPlaylist.types";
+import PlaylistPreviewModal from "../../../../components/playlists/PlaylistPreviewModal";
+
+import AppButton from "../../../../components/common/AppButton";
+
+import { playlistApi } from "../../../../api/playlistApi";
+
+import type { PlaylistResponse } from "../../../../api/playlistApi";
+
+import { secondsToDuration } from "../../../sources/utils/duration";
 
 import FacilityPlaylistUsedNews from "../FacilityPlaylistUsedNews";
 
-const mockSources: PlaylistSource[] = [
-  { id: 1, order: 1, name: "Bản mẫu 1", duration: "00:05:30", source: "Media" },
-  { id: 2, order: 2, name: "Bản mẫu 2", duration: "00:05:30", source: "Media" },
-  { id: 3, order: 3, name: "Bản mẫu 3", duration: "00:05:30", source: "Media" },
-  { id: 4, order: 4, name: "Bản mẫu 4", duration: "00:05:30", source: "Media" },
-  {
-    id: 5,
-    order: 5,
-    name: "Bản mẫu 5",
-    duration: "00:05:30",
-    source: "Bản mẫu",
-  },
-  {
-    id: 6,
-    order: 6,
-    name: "Bản mẫu 6",
-    duration: "00:05:30",
-    source: "Bản mẫu",
-  },
-  {
-    id: 7,
-    order: 7,
-    name: "Bản mẫu 6",
-    duration: "00:05:30",
-    source: "Bản mẫu",
-  },
-  {
-    id: 8,
-    order: 8,
-    name: "Bản mẫu 6",
-    duration: "00:05:30",
-    source: "Bản mẫu",
-  },
-  {
-    id: 9,
-    order: 9,
-    name: "Bản mẫu 6",
-    duration: "00:05:30",
-    source: "Bản mẫu",
-  },
-  {
-    id: 10,
-    order: 10,
-    name: "Bản mẫu 6",
-    duration: "00:05:30",
-    source: "Bản mẫu",
-  },
-];
+function getErrorMessage(error: unknown): string {
+  if (isAxiosError(error)) {
+    const data = error.response?.data;
+
+    if (error.response?.status === 403) {
+      return "Bạn không có quyền xem danh sách phát này.";
+    }
+
+    if (error.response?.status === 404) {
+      return "Không tìm thấy danh sách phát.";
+    }
+
+    if (typeof data?.detail === "string") {
+      return data.detail;
+    }
+
+    if (typeof data?.message === "string") {
+      return data.message;
+    }
+  }
+
+  return error instanceof Error
+    ? error.message
+    : "Không thể tải chi tiết danh sách phát.";
+}
 
 function FacilityPlaylistDetail() {
   const navigate = useNavigate();
@@ -70,45 +56,161 @@ function FacilityPlaylistDetail() {
     playlistId: string;
   }>();
 
-  const playlist = useMemo<FacilityPlaylist | undefined>(() => {
-    if (!facilityId || !playlistId) return undefined;
+  const [playlist, setPlaylist] = useState<PlaylistResponse | null>(null);
 
-    return createFacilityPlaylistsMock(facilityId).find(
-      (item) => String(item.id) === playlistId,
-    );
+  const [loading, setLoading] = useState(true);
+
+  const [error, setError] = useState("");
+
+  const [previewMediaId, setPreviewMediaId] = useState<string | null>(null);
+
+  // Lấy thông tin chi tiết danh sách phát từ API.
+  useEffect(() => {
+    let cancelled = false;
+
+    setPlaylist(null);
+    setError("");
+    setPreviewMediaId(null);
+    setLoading(true);
+
+    if (!facilityId || !playlistId) {
+      setError("Thông tin danh sách phát không hợp lệ.");
+      setLoading(false);
+      return;
+    }
+
+    const fetchDetail = async () => {
+      try {
+        const response = await playlistApi.getById(playlistId);
+
+        if (cancelled) return;
+
+        if (!response || response.id !== playlistId) {
+          throw new Error("Không tìm thấy danh sách phát.");
+        }
+
+        if (response.facilityId !== facilityId) {
+          throw new Error("Danh sách phát không thuộc cơ sở hiện tại.");
+        }
+
+        setPlaylist(response);
+      } catch (error) {
+        if (cancelled) return;
+
+        setPlaylist(null);
+        setError(getErrorMessage(error));
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void fetchDetail();
+
+    return () => {
+      cancelled = true;
+    };
   }, [facilityId, playlistId]);
 
-  if (!playlist || !playlistId) {
-    return (
-      <div className="playlist-detail__not-found">
-        <Empty description="Không tìm thấy danh sách phát" />
+  // Quay lại đúng cơ sở và tab Danh sách phát.
+  const handleBack = () => {
+    if (!facilityId) {
+      navigate("/facilities");
+      return;
+    }
 
-        <button type="button" onClick={() => navigate("/facilities")}>
-          Quay lại quản lý cơ sở
-        </button>
+    const params = new URLSearchParams({
+      facilityId,
+      tab: "playlists",
+    });
+
+    navigate(`/facilities?${params.toString()}`);
+  };
+
+  // Mở modal nghe thử nguồn Media.
+  const handlePreviewSource = (source: PlaylistSource) => {
+    if (!source.mediaId) return;
+
+    setPreviewMediaId(source.mediaId);
+  };
+
+  const handleClosePreview = () => {
+    setPreviewMediaId(null);
+  };
+
+  if (loading) {
+    return (
+      <div
+        style={{
+          textAlign: "center",
+          padding: "100px 0",
+        }}>
+        <Spin size="large" />
+        <p>Đang tải chi tiết danh sách phát...</p>
       </div>
     );
   }
 
+  if (error || !playlist || !playlistId) {
+    return (
+      <div className="playlist-detail__not-found">
+        {error ? (
+          <Alert type="error" message={error} showIcon />
+        ) : (
+          <Empty description="Không tìm thấy danh sách phát" />
+        )}
+
+        <AppButton variant="outline" onClick={handleBack}>
+          Quay lại danh sách phát
+        </AppButton>
+      </div>
+    );
+  }
+
+  // Thông tin thực tế từ Backend.
   const playlistInfo: PlaylistDetailInfo = {
     id: playlist.id,
-    name: playlist.name,
-    category: playlist.category,
-    createdBy: playlist.createdBy,
+    name: playlist.playlistName,
+    category: "—",
+    createdBy: "—",
     createdAt: playlist.createdAt,
-    description:
-      "description" in playlist && typeof playlist.description === "string"
-        ? playlist.description
-        : undefined,
+    description: playlist.description || "",
   };
 
+  // Giữ đúng thứ tự và thời lượng đã lưu.
+  const sources: PlaylistSource[] = [...(playlist.items || [])]
+    .sort((a, b) => a.displayOrder - b.displayOrder)
+    .map((item) => ({
+      id: item.id,
+      mediaId: item.mediaId,
+      order: item.displayOrder,
+      name: item.mediaName || "Không xác định",
+      duration: secondsToDuration(
+        item.durationSeconds > 0
+          ? item.durationSeconds
+          : item.mediaDurationSeconds || 0,
+      ),
+      source: "Media",
+    }));
+
   return (
-    <PlaylistDetail
-      key={playlistId}
-      playlist={playlistInfo}
-      sources={mockSources}
-      usedNewsContent={<FacilityPlaylistUsedNews playlistId={playlistId} />}
-    />
+    <>
+      <PlaylistDetail
+        key={playlistId}
+        playlist={playlistInfo}
+        sources={sources}
+        onPreviewSource={handlePreviewSource}
+        usedNewsContent={<FacilityPlaylistUsedNews playlistId={playlistId} />}
+      />
+
+      <PlaylistPreviewModal
+        open={Boolean(previewMediaId)}
+        mediaId={previewMediaId}
+        facilityId={facilityId}
+        onClose={handleClosePreview}
+      />
+    </>
   );
 }
 

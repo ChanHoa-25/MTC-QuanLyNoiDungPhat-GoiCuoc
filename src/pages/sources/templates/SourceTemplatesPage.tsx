@@ -9,11 +9,15 @@ import SourceNavigationTabs from "../components/SourceNavigationTabs";
 import AppConfirmModal from "../../../components/common/AppConfirmModal";
 
 import { useActionPanel } from "../../../contexts/ActionPanelContext";
+import { useFacility } from "../../../contexts/FacilityContext";
+import { templateApi } from "../../../api/templateApi";
+import { authApi } from "../../../api/authApi";
 
 import {
-  getAllSourceTemplates,
-  deleteStoredSourceTemplates,
-} from "./data/sourceTemplateStorage";
+  flattenFacilities,
+  getFacilityDescendantIds,
+} from "../../facilities/utils/facility.utils";
+import { mapTemplateResponseToSourceTemplate } from "./utils/templateMapper";
 
 import type { SourceTemplate } from "./types/sourceTemplate.types";
 
@@ -26,20 +30,6 @@ interface SourceTemplatesPageProps {
   onDeleteComplete?: () => void;
 }
 
-function loadSourceTemplates(): SourceTemplate[] {
-  return getAllSourceTemplates().map((template) => ({
-    id: template.id,
-    name: template.name,
-    aspectRatio:
-      template.screenWidth && template.screenHeight
-        ? `${template.screenWidth} x ${template.screenHeight}`
-        : "-",
-    createdAt: template.createdAt,
-    createdBy: template.createdBy,
-    usageStatus: template.usageStatus,
-  }));
-}
-
 function SourceTemplatesPage({
   selectedRowKeys: controlledSelectedRowKeys,
   onSelectionChange,
@@ -50,9 +40,16 @@ function SourceTemplatesPage({
 }: SourceTemplatesPageProps) {
   const navigate = useNavigate();
   const { setActions } = useActionPanel();
+  const {
+    organizationId,
+    facilities,
+    loading: facilitiesLoading,
+    error: facilitiesError,
+  } = useFacility();
 
-  const [templates, setTemplates] =
-    useState<SourceTemplate[]>(loadSourceTemplates);
+  const [templates, setTemplates] = useState<SourceTemplate[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [deleting, setDeleting] = useState<boolean>(false);
 
   const [internalSelectedRowKeys, setInternalSelectedRowKeys] = useState<Key[]>(
     [],
@@ -74,29 +71,106 @@ function SourceTemplatesPage({
   );
 
   const handledDeleteRequestRef = useRef(deleteRequestId);
+  const fetchRequestRef = useRef(0);
 
-  // Làm mới danh sách bản mẫu
+  // Tải danh sách bản mẫu từ API
+
+  // Tải bản mẫu trong phạm vi quản lý của tài khoản.
+  const fetchTemplates = useCallback(async () => {
+    const requestId = ++fetchRequestRef.current;
+
+    if (facilitiesLoading) {
+      setTemplates([]);
+      setLoading(true);
+      return;
+    }
+
+    if (facilitiesError || !organizationId) {
+      setTemplates([]);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      const currentUser = await authApi.getMe();
+
+      if (requestId !== fetchRequestRef.current) return;
+
+      if (currentUser.organizationId !== organizationId) {
+        setTemplates([]);
+        return;
+      }
+
+      // Xác định các cơ sở thuộc phạm vi quản lý.
+      const allowedFacilityIds = currentUser.facilityId
+        ? getFacilityDescendantIds(facilities, currentUser.facilityId)
+        : currentUser.isSuperAdmin
+          ? flattenFacilities(facilities).map((facility) => facility.id)
+          : [];
+
+      if (allowedFacilityIds.length === 0) {
+        setTemplates([]);
+        return;
+      }
+
+      const allowedFacilitySet = new Set(allowedFacilityIds);
+
+      // Lấy danh sách bản mẫu của tổ chức.
+      const res = await templateApi.getAll({
+        organizationId,
+      });
+
+      if (requestId !== fetchRequestRef.current) return;
+
+      // Giới hạn dữ liệu theo phạm vi cơ sở được quản lý.
+      const mapped = (res || [])
+        .filter(
+          (item) =>
+            item.organizationId === organizationId &&
+            allowedFacilitySet.has(item.facilityId),
+        )
+        .map(mapTemplateResponseToSourceTemplate);
+
+      setTemplates(mapped);
+    } catch (error) {
+      if (requestId !== fetchRequestRef.current) return;
+
+      setTemplates([]);
+
+      message.error(
+        error instanceof Error
+          ? error.message
+          : "Không thể tải danh sách bản mẫu từ máy chủ",
+      );
+    } finally {
+      if (requestId === fetchRequestRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [organizationId, facilities, facilitiesLoading, facilitiesError]);
+
+  // Nạp dữ liệu khi phạm vi quản lý thay đổi.
   useEffect(() => {
-    const handleTemplatesChanged = () => {
-      setTemplates(loadSourceTemplates());
-    };
-
-    window.addEventListener(
-      "mtc-source-templates-changed",
-      handleTemplatesChanged,
-    );
-
-    window.addEventListener("focus", handleTemplatesChanged);
+    void fetchTemplates();
 
     return () => {
-      window.removeEventListener(
-        "mtc-source-templates-changed",
-        handleTemplatesChanged,
-      );
-
-      window.removeEventListener("focus", handleTemplatesChanged);
+      fetchRequestRef.current += 1;
     };
-  }, []);
+  }, [fetchTemplates]);
+
+  // Cập nhật lại khi quay lại tab trình duyệt
+  useEffect(() => {
+    const handleFocus = () => {
+      fetchTemplates();
+    };
+
+    window.addEventListener("focus", handleFocus);
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, [fetchTemplates]);
 
   // Chỉ cho phép xóa bản mẫu chưa sử dụng
   const selectedTemplates = templates.filter((template) =>
@@ -110,7 +184,7 @@ function SourceTemplatesPage({
   const inUseCount = selectedTemplates.length - deletableTemplates.length;
 
   // Thực hiện xóa bản mẫu
-  const handleDelete = useCallback(() => {
+  const handleDelete = useCallback(async () => {
     if (deletableTemplates.length === 0) {
       message.warning("Không có bản mẫu hợp lệ để xóa");
       setDeleteOpen(false);
@@ -118,21 +192,23 @@ function SourceTemplatesPage({
     }
 
     try {
-      deleteStoredSourceTemplates(
-        deletableTemplates.map((template) => template.id),
+      setDeleting(true);
+      await Promise.all(
+        deletableTemplates.map((template) => templateApi.delete(template.id)),
       );
 
-      setTemplates(loadSourceTemplates());
+      message.success(`Đã xóa ${deletableTemplates.length} bản mẫu thành công`);
       handleSelectionChange([]);
       setDeleteOpen(false);
-
-      message.success(`Đã xóa ${deletableTemplates.length} bản mẫu thành công`);
+      await fetchTemplates();
     } catch (error) {
       message.error(
         error instanceof Error ? error.message : "Không thể xóa bản mẫu",
       );
+    } finally {
+      setDeleting(false);
     }
-  }, [deletableTemplates, handleSelectionChange]);
+  }, [deletableTemplates, handleSelectionChange, fetchTemplates]);
 
   // ActionPanel: Thêm và xóa bản mẫu
   useEffect(() => {
@@ -148,7 +224,7 @@ function SourceTemplatesPage({
         icon: <Trash2 />,
         tooltip: "Xóa bản mẫu",
         danger: true,
-        disabled: deletableTemplates.length === 0,
+        disabled: deletableTemplates.length === 0 || deleting,
         onClick: () => setDeleteOpen(true),
       },
     ]);
@@ -156,7 +232,7 @@ function SourceTemplatesPage({
     return () => {
       setActions([]);
     };
-  }, [setActions, navigate, deletableTemplates.length]);
+  }, [setActions, navigate, deletableTemplates.length, deleting]);
 
   // Xử lý yêu cầu xóa từ component cha
   useEffect(() => {
@@ -207,6 +283,7 @@ function SourceTemplatesPage({
         onDetail={handleDetail}
         showUsageStatus
         pageSize={10}
+        loading={loading}
       />
 
       <AppConfirmModal

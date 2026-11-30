@@ -19,7 +19,9 @@ export function getBroadcastBreadcrumbs(
 
   const isBroadcastDetail = new RegExp(`^${basePath}/[^/]+$`).test(pathname);
 
-  if (!isBroadcastList && !isBroadcastDetail) {
+  const isBroadcastApprove = new RegExp(`^${basePath}/[^/]+/approve$`).test(pathname);
+
+  if (!isBroadcastList && !isBroadcastDetail && !isBroadcastApprove) {
     return null;
   }
 
@@ -39,6 +41,16 @@ export function getBroadcastBreadcrumbs(
       root,
       {
         label: isChildFacility ? "Bản tin cơ sở con" : "Bản tin của cơ sở",
+      },
+    ];
+  }
+
+  if (isBroadcastApprove) {
+    return [
+      root,
+      {
+        label: isChildFacility ? "Bản tin cơ sở con" : "Bản tin của cơ sở",
+        path: listPath,
       },
     ];
   }

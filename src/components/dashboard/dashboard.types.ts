@@ -4,9 +4,10 @@ import type { LucideIcon } from "lucide-react";
 export type DashboardDeviceStatus = "online" | "offline";
 
 export interface DashboardMapDevice {
-  id: number;
+  id: string | number;
   name: string;
   organization?: string;
+  organizationId?: string;
   address: string;
   lat: number;
   lng: number;
@@ -31,4 +32,6 @@ export interface DashboardStatCardProps {
   total?: number;
   unit?: string;
   className?: string;
+  subtitle?: string;
+  onClick?: () => void;
 }

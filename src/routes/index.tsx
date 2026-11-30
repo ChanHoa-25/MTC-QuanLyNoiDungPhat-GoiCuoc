@@ -6,6 +6,9 @@ import MainLayout from "../layouts/MainLayout";
 import AuthLayout from "../layouts/AuthLayout/AuthLayout";
 
 import DashboardPage from "../pages/dashboard/DashboardPage";
+import DashboardFacilitiesPage from "../pages/dashboard/details/DashboardFacilitiesPage";
+
+import DashboardDevicesPage from "../pages/dashboard/details/DashboardDevicesPage";
 
 import LoginPage from "../pages/auth/LoginPage";
 import ForgotPasswordPage from "../pages/auth/ForgotPasswordPage";
@@ -66,12 +69,14 @@ import SourcePlaylistDetail from "../pages/sources/playlists/SourcePlaylistDetai
 import BroadcastPage from "../pages/broadcasts/BroadcastPage";
 import CreateBroadcastPage from "../pages/broadcasts/CreateBroadcast/CreateBroadcast";
 import BroadcastDetailPage from "../pages/broadcasts/BroadcastDetailPage/BroadcastDetailPage";
+import BroadcastApprovalPage from "../pages/broadcasts/BroadcastApprovalPage";
 import DashboardSystemUser from "../pages/system-user/dashboard/DashboardPage";
 import OrganizationsPage from "../pages/system-user/organizations/OrganizationsPage";
 import NotificationsPage from "../pages/system-user/notifications";
 import PackagesPage from "../pages/system-user/packages/PackagesPage";
 import PackageCreatePage from "../pages/system-user/packages/PackageCreatePage/PackageCreatePage";
 import PackageDetail from "../pages/system-user/packages/PackageDetail/PackageDetail";
+import DashboardBroadcastsPage from "../pages/dashboard/details/DashboardBroadcastsPage";
 
 export const routes: RouteObject[] = [
   // Auth
@@ -163,7 +168,18 @@ export const routes: RouteObject[] = [
             path: ROUTES.DASHBOARD,
             element: <DashboardPage />,
           },
-
+          {
+            path: ROUTES.DASHBOARD_FACILITIES,
+            element: <DashboardFacilitiesPage />,
+          },
+          {
+            path: ROUTES.DASHBOARD_DEVICES,
+            element: <DashboardDevicesPage />,
+          },
+          {
+            path: ROUTES.DASHBOARD_BROADCASTS,
+            element: <DashboardBroadcastsPage />,
+          },
           // Facilities
           {
             path: ROUTES.FACILITIES,
@@ -274,6 +290,10 @@ export const routes: RouteObject[] = [
           {
             path: "/broadcasts/create",
             element: <CreateBroadcastPage />,
+          },
+          {
+            path: "/broadcasts/:id/approve",
+            element: <BroadcastApprovalPage />,
           },
           {
             path: "/broadcasts/:id",
