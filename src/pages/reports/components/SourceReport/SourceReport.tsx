@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 import type { Dayjs } from "dayjs";
 
@@ -16,6 +16,7 @@ import AppTable from "../../../../components/common/AppTable";
 import AppTableActions from "../../../../components/common/AppTableActions";
 
 import { useActionPanel } from "../../../../contexts/ActionPanelContext";
+import { useFacility } from "../../../../contexts/FacilityContext";
 
 import ReportCharts from "../ReportCharts/ReportCharts";
 
@@ -25,13 +26,16 @@ import type {
   ReportCircleData,
 } from "../ReportCharts/ReportCharts";
 
-import {
-  sourceReportsMock,
-  sourceBroadcastStatisticsMock,
-  sourceCircleStatisticsMock,
-} from "../../data/sourceReports.mock";
+import { reportApi } from "../../../../api/reportApi";
+import type {
+  SourceReportItem,
+  SourceBroadcastStatistic,
+  SourceCircleStatistic,
+} from "../../types/sourceReport.types";
 
-import type { SourceReportItem } from "../../types/sourceReport.types";
+import ReportDetailModal from "../ReportDetailModal/ReportDetailModal";
+import { exportToCsv } from "../../../../utils/exportCsv";
+import { ROUTES } from "../../../../constants/route.constants";
 
 import "./SourceReport.css";
 
@@ -61,37 +65,57 @@ const sourceBarSeries: ReportBarSeries[] = [
 
 function SourceReport() {
   const { setActions } = useActionPanel();
+  const { selectedFacility: currentFacility } = useFacility();
+
+  const [reports, setReports] = useState<SourceReportItem[]>([]);
+  const [statistics, setStatistics] = useState<SourceBroadcastStatistic[]>([]);
+  const [circles, setCircles] = useState<SourceCircleStatistic[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
 
   // Bộ lọc
-  const [selectedDate, setSelectedDate] = useState<Dayjs | null>(
-    dayjs("2021-10-10"),
-  );
-
-  const [selectedTime, setSelectedTime] = useState<Dayjs | null>(
-    dayjs().hour(14).minute(4).second(30),
-  );
-
+  const [selectedDate, setSelectedDate] = useState<Dayjs | null>(null);
+  const [selectedTime, setSelectedTime] = useState<Dayjs | null>(null);
   const [selectedFacility, setSelectedFacility] = useState("all");
-
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Đăng ký nút xuất báo cáo
+  // Modal chi tiết
+  const [detailItem, setDetailItem] = useState<SourceReportItem | null>(null);
+  const [isDetailOpen, setIsDetailOpen] = useState(false);
+
+  const pageSize = 10;
+
+  // Nạp dữ liệu báo cáo nguồn tin từ API
   useEffect(() => {
-    setActions([
-      {
-        key: "export",
-        icon: <FileInput size={24} color="#F26D21" />,
-        tooltip: "Xuất báo cáo",
-        onClick: () => {
-          message.info("Chức năng xuất báo cáo sẽ được tích hợp sau.");
-        },
-      },
-    ]);
+    let isMounted = true;
+    const fetchReport = async () => {
+      try {
+        setLoading(true);
+        const data = await reportApi.getSourceReports({
+          organizationId: currentFacility?.organizationId || undefined,
+          date: selectedDate,
+          time: selectedTime,
+        });
+
+        if (isMounted) {
+          setReports(data.items);
+          setStatistics(data.stats);
+          setCircles(data.circleStats);
+        }
+      } catch (err) {
+        console.error("Lỗi khi tải báo cáo nguồn tin:", err);
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchReport();
 
     return () => {
-      setActions([]);
+      isMounted = false;
     };
-  }, [setActions]);
+  }, [currentFacility?.organizationId, selectedDate, selectedTime]);
 
   // Danh sách cơ sở cho AppSelect
   const facilityOptions = useMemo(
@@ -100,48 +124,48 @@ function SourceReport() {
         label: "Tất cả",
         value: "all",
       },
-      ...sourceReportsMock.map((item) => ({
+      ...reports.map((item) => ({
         label: item.facilityName,
         value: item.facilityName,
       })),
     ],
-    [],
+    [reports],
   );
 
-  // Lọc dữ liệu bảng theo cơ sở
+  // Lọc bảng
   const filteredReports = useMemo(() => {
     if (selectedFacility === "all") {
-      return sourceReportsMock;
+      return reports;
     }
 
-    return sourceReportsMock.filter(
+    return reports.filter(
       (item) => item.facilityName === selectedFacility,
     );
-  }, [selectedFacility]);
+  }, [reports, selectedFacility]);
 
-  // Lọc dữ liệu biểu đồ cột
+  // Lọc biểu đồ cột
   const filteredStatistics = useMemo(() => {
     const facilityNames = new Set(
       filteredReports.map((item) => item.facilityName),
     );
 
-    return sourceBroadcastStatisticsMock.filter((item) =>
+    return statistics.filter((item) =>
       facilityNames.has(item.facilityName),
     );
-  }, [filteredReports]);
+  }, [filteredReports, statistics]);
 
-  // Lọc dữ liệu biểu đồ tròn
+  // Lọc biểu đồ tròn
   const filteredCircles = useMemo(() => {
     const facilityNames = new Set(
       filteredReports.map((item) => item.facilityName),
     );
 
-    return sourceCircleStatisticsMock.filter((item) =>
+    return circles.filter((item) =>
       facilityNames.has(item.facilityName),
     );
-  }, [filteredReports]);
+  }, [filteredReports, circles]);
 
-  // Chuyển dữ liệu biểu đồ cột về cấu trúc chung
+  // Dữ liệu biểu đồ cột dùng chung
   const sourceBarData: ReportBarData[] = useMemo(
     () =>
       filteredStatistics.map((item) => ({
@@ -154,7 +178,7 @@ function SourceReport() {
     [filteredStatistics],
   );
 
-  // Chuyển dữ liệu biểu đồ tròn về cấu trúc chung
+  // Dữ liệu biểu đồ tròn dùng chung
   const sourceCircleData: ReportCircleData[] = useMemo(
     () =>
       filteredCircles.map((item) => ({
@@ -167,10 +191,69 @@ function SourceReport() {
     [filteredCircles],
   );
 
-  // Xử lý xem chi tiết
+  // Xử lý xuất báo cáo CSV
+  const handleExport = useCallback(() => {
+    if (filteredReports.length === 0) {
+      message.warning("Không có dữ liệu nguồn tin để xuất báo cáo");
+      return;
+    }
+
+    const headers = [
+      "STT",
+      "Mã cơ sở",
+      "Tên cơ sở",
+      "Số lượng media",
+      "Bản tin đang phát",
+      "Bản tin đã hủy",
+      "Bản tin đã phát xong",
+      "Bản tin chưa đến lịch",
+    ];
+
+    const rows = filteredReports.map((item, index) => {
+      const stat = statistics.find((s) => s.facilityName === item.facilityName);
+      return [
+        index + 1,
+        item.id,
+        item.facilityName,
+        item.deviceCount,
+        stat?.playing ?? 0,
+        stat?.cancelled ?? 0,
+        stat?.completed ?? 0,
+        stat?.unscheduled ?? 0,
+      ];
+    });
+
+    const filename = `Bao_cao_nguon_tin_${dayjs().format("YYYYMMDD_HHmmss")}.csv`;
+    exportToCsv(filename, headers, rows);
+    message.success("Xuất báo cáo nguồn tin thành công!");
+  }, [filteredReports, statistics]);
+
+  // Đăng ký nút xuất báo cáo
+  useEffect(() => {
+    setActions([
+      {
+        key: "export",
+        icon: <FileInput size={24} color="#F26D21" />,
+        tooltip: "Xuất báo cáo",
+        onClick: handleExport,
+      },
+    ]);
+
+    return () => {
+      setActions([]);
+    };
+  }, [setActions, handleExport]);
+
+  // Xem chi tiết
   const handleViewDetail = (record: SourceReportItem) => {
-    message.info(`Xem chi tiết cơ sở: ${record.facilityName}`);
+    setDetailItem(record);
+    setIsDetailOpen(true);
   };
+
+  const selectedSourceStat = useMemo(() => {
+    if (!detailItem) return null;
+    return statistics.find((s) => s.facilityName === detailItem.facilityName);
+  }, [detailItem, statistics]);
 
   // Cấu hình bảng
   const columns: ColumnsType<SourceReportItem> = [
@@ -179,7 +262,8 @@ function SourceReport() {
       key: "index",
       width: 50,
       align: "center",
-      render: (_value, _record, index) => (currentPage - 1) * 10 + index + 1,
+      render: (_value, _record, index) =>
+        (currentPage - 1) * pageSize + index + 1,
     },
     {
       title: "Cơ sở",
@@ -188,23 +272,16 @@ function SourceReport() {
       width: 150,
     },
     {
-      title: "Số lượng thiết bị",
+      title: "Số lượng file Media",
       dataIndex: "deviceCount",
       key: "deviceCount",
-      width: 115,
-      align: "center",
-    },
-    {
-      title: "Số lượng thiết bị khác",
-      dataIndex: "otherDeviceCount",
-      key: "otherDeviceCount",
-      width: 145,
+      width: 140,
       align: "center",
     },
     {
       title: "Chi tiết",
       key: "actions",
-      width: 80,
+      width: 70,
       align: "center",
       render: (_value, record) => (
         <AppTableActions
@@ -223,69 +300,68 @@ function SourceReport() {
 
   return (
     <div className="source-report">
-      {/* Tiêu đề */}
-      <h2 className="source-report__heading">
-        Báo cáo số lượng nguồn tin theo nhà cung cấp
-      </h2>
+      <div className="source-report__layout">
+        {/* Bên trái: Bộ lọc và bảng dữ liệu */}
+        <div className="source-report__left">
+          <AppFilter
+            showActions={false}
+            gap={16}
+            className="source-report__filters">
+            <AppFilterField width={143}>
+              <label className="source-report__label">Chọn ngày</label>
 
-      {/* Bộ lọc */}
-      <AppFilter showActions={false} className="source-report__filter">
-        <AppFilterField width={180}>
-          <label className="source-report__label">Chọn ngày</label>
+              <AppDatePicker
+                width="100%"
+                value={selectedDate}
+                onChange={(date) => setSelectedDate(date)}
+              />
+            </AppFilterField>
 
-          <AppDatePicker
-            width="100%"
-            value={selectedDate}
-            onChange={(date) => setSelectedDate(date)}
-          />
-        </AppFilterField>
+            <AppFilterField width={143}>
+              <label className="source-report__label">Chọn giờ</label>
 
-        <AppFilterField width={190}>
-          <label className="source-report__label">Chọn giờ</label>
+              <AppTimePicker
+                width="100%"
+                value={selectedTime}
+                format="HH:mm:ss"
+                onChange={(time) => setSelectedTime(time)}
+              />
+            </AppFilterField>
 
-          <AppTimePicker
-            width="100%"
-            value={selectedTime}
-            format="HH:mm:ss"
-            onChange={(time) => setSelectedTime(time)}
-          />
-        </AppFilterField>
+            <AppFilterField width={143}>
+              <label className="source-report__label">Cơ sở</label>
 
-        <AppFilterField width={180}>
-          <label className="source-report__label">Cơ sở</label>
+              <AppSelect
+                width="100%"
+                value={selectedFacility}
+                options={facilityOptions}
+                onChange={setSelectedFacility}
+              />
+            </AppFilterField>
+          </AppFilter>
 
-          <AppSelect
-            width="100%"
-            value={selectedFacility}
-            options={facilityOptions}
-            onChange={(value) => {
-              setSelectedFacility(String(value));
-              setCurrentPage(1);
-            }}
-          />
-        </AppFilterField>
-      </AppFilter>
+          {/* Bảng báo cáo */}
+          <div className="source-report__table-section">
+            <h3 className="source-report__heading">Báo cáo về nguồn tin</h3>
 
-      {/* Nội dung báo cáo */}
-      <div className="source-report__body">
-        {/* Bảng bên trái */}
-        <div className="source-report__table">
-          <AppTable<SourceReportItem>
-            columns={columns}
-            dataSource={filteredReports}
-            rowKey="id"
-            selectable={false}
-            pagination={{
-              current: currentPage,
-              pageSize: 10,
-              total: filteredReports.length,
-              onChange: (page) => setCurrentPage(page),
-            }}
-          />
+            <AppTable<SourceReportItem>
+              columns={columns}
+              dataSource={filteredReports}
+              rowKey="id"
+              selectable={false}
+              loading={loading}
+              pagination={{
+                current: currentPage,
+                pageSize,
+                total: filteredReports.length,
+                onChange: (page) => setCurrentPage(page),
+              }}
+            />
+          </div>
         </div>
 
-        {/* Biểu đồ bên phải */}
-        <div className="source-report__charts">
+        {/* Bên phải: Biểu đồ dùng chung */}
+        <div className="source-report__right">
           <ReportCharts
             barData={sourceBarData}
             barSeries={sourceBarSeries}
@@ -293,6 +369,38 @@ function SourceReport() {
           />
         </div>
       </div>
+
+      {/* Modal xem chi tiết */}
+      {detailItem && (
+        <ReportDetailModal
+          visible={isDetailOpen}
+          onClose={() => setIsDetailOpen(false)}
+          title="Chi tiết Báo cáo Nguồn tin"
+          facilityName={detailItem.facilityName}
+          details={[
+            { label: "Mã cơ sở", value: detailItem.id },
+            { label: "Số lượng file Media", value: detailItem.deviceCount },
+            {
+              label: "Bản tin sử dụng đang phát",
+              value: selectedSourceStat?.playing ?? 0,
+            },
+            {
+              label: "Bản tin sử dụng đã hủy",
+              value: selectedSourceStat?.cancelled ?? 0,
+            },
+            {
+              label: "Bản tin sử dụng đã phát xong",
+              value: selectedSourceStat?.completed ?? 0,
+            },
+            {
+              label: "Bản tin sử dụng chưa đến lịch",
+              value: selectedSourceStat?.unscheduled ?? 0,
+            },
+          ]}
+          targetRoute={ROUTES.SOURCE_MEDIA}
+          targetRouteLabel="Đến Quản lý Nguồn tin"
+        />
+      )}
     </div>
   );
 }
