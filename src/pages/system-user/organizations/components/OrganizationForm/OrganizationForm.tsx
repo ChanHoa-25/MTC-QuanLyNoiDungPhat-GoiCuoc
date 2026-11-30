@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Switch } from "antd";
+import { Switch, message } from "antd";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import type { Dayjs } from "dayjs";
@@ -9,6 +9,7 @@ import AppButton from "../../../../../components/common/AppButton";
 import AppInput from "../../../../../components/common/AppInput";
 import AppSelect from "../../../../../components/common/AppSelect";
 import AppDatePicker from "../../../../../components/common/AppDatePicker";
+import { packageApi, type PackageDto } from "../../../../../api/packageApi";
 
 import type { OrganizationItem } from "../../types/organization.types";
 
@@ -18,9 +19,11 @@ dayjs.extend(customParseFormat);
 
 type PackageType = "available" | "other";
 
-interface OrganizationFormData {
+export interface OrganizationFormData {
   code: string;
   name: string;
+  taxCode?: string;
+  address?: string;
   lastName: string;
   firstName: string;
   phone: string;
@@ -30,8 +33,10 @@ interface OrganizationFormData {
   email: string;
   timezone: string;
   packageType: PackageType;
+  packageId?: string;
   capacity: string;
   duration: string;
+  durationUnit: "month" | "year";
   effectiveDate: string;
   expiryDate: string;
   price: string;
@@ -43,7 +48,7 @@ interface Props {
   mode: "create" | "edit";
   initialData?: OrganizationItem | null;
   onClose: () => void;
-  onSubmit: (data: OrganizationFormData) => void;
+  onSubmit: (data: OrganizationFormData) => void | Promise<void>;
 }
 
 type FormErrors = Partial<Record<keyof OrganizationFormData, string>>;
@@ -51,6 +56,8 @@ type FormErrors = Partial<Record<keyof OrganizationFormData, string>>;
 const initialForm: OrganizationFormData = {
   code: "",
   name: "",
+  taxCode: "",
+  address: "",
   lastName: "",
   firstName: "",
   phone: "",
@@ -59,9 +66,11 @@ const initialForm: OrganizationFormData = {
   password: "",
   email: "",
   timezone: "Hà Nội (GMT+07:00)",
-  packageType: "other",
+  packageType: "available",
+  packageId: undefined,
   capacity: "",
   duration: "",
+  durationUnit: "month",
   effectiveDate: "",
   expiryDate: "",
   price: "",
@@ -94,6 +103,8 @@ const OrganizationForm: React.FC<Props> = ({
   });
 
   const [errors, setErrors] = useState<FormErrors>({});
+  const [packages, setPackages] = useState<PackageDto[]>([]);
+  const [loadingPackages, setLoadingPackages] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -105,6 +116,8 @@ const OrganizationForm: React.FC<Props> = ({
         ...initialForm,
         code: initialData.code || "",
         name: initialData.name || "",
+        taxCode: initialData.taxCode || "",
+        address: initialData.address || "",
         lastName: initialData.representativeLastName || "",
         firstName: initialData.representativeFirstName || "",
         phone: initialData.phone || "",
@@ -112,22 +125,69 @@ const OrganizationForm: React.FC<Props> = ({
         username: initialData.username || "",
         email: initialData.email || "",
         timezone: initialData.timezone || "Hà Nội (GMT+07:00)",
-        effectiveDate: initialData.effectiveDate || "",
-        expiryDate: initialData.expiryDate || "",
+        effectiveDate: initialData.effectiveDate || dayjs().format("DD/MM/YYYY"),
+        expiryDate:
+          initialData.expiryDate || dayjs().add(1, "month").format("DD/MM/YYYY"),
       });
     } else {
-      setForm({ ...initialForm });
+      setForm({
+        ...initialForm,
+        effectiveDate: dayjs().format("DD/MM/YYYY"),
+        expiryDate: "",
+      });
+
+      let active = true;
+      const loadPackages = async () => {
+        try {
+          setLoadingPackages(true);
+          const res = await packageApi.getAll();
+          if (active && res.success && Array.isArray(res.data)) {
+            setPackages(res.data.filter((p) => !p.isCustom && p.isActive));
+          }
+        } catch {
+          // Bỏ qua nếu chưa lấy được gói cước
+        } finally {
+          if (active) setLoadingPackages(false);
+        }
+      };
+
+      void loadPackages();
+      return () => {
+        active = false;
+      };
     }
   }, [open, isEdit, initialData]);
+
+  const computeExpiry = (
+    effectiveStr: string,
+    durationStr: string,
+    unit: "month" | "year",
+  ): string => {
+    const start = parseDate(effectiveStr);
+    const num = Number(durationStr);
+    if (!start || !num || num <= 0) return "";
+    return formatDate(start.add(num, unit === "year" ? "year" : "month"));
+  };
 
   const updateField = <K extends keyof OrganizationFormData>(
     field: K,
     value: OrganizationFormData[K],
   ) => {
-    setForm((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
+    setForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (
+        field === "effectiveDate" ||
+        field === "duration" ||
+        field === "durationUnit"
+      ) {
+        next.expiryDate = computeExpiry(
+          next.effectiveDate,
+          next.duration,
+          next.durationUnit,
+        );
+      }
+      return next;
+    });
 
     setErrors((prev) => ({
       ...prev,
@@ -135,39 +195,93 @@ const OrganizationForm: React.FC<Props> = ({
     }));
   };
 
+  const handleSelectPackage = (pkgId: string | undefined) => {
+    const pkg = packages.find((p) => p.id === pkgId);
+    if (!pkg) {
+      setForm((prev) => ({
+        ...prev,
+        packageId: undefined,
+        capacity: "",
+        duration: "",
+        price: "",
+        expiryDate: "",
+      }));
+      return;
+    }
+
+    const totalPrice = Number(pkg.pricePerMonth) * (pkg.durationMonths || 1);
+    const durStr = String(pkg.durationMonths);
+    setForm((prev) => ({
+      ...prev,
+      packageId: pkg.id,
+      capacity: String(pkg.maxStorageGB),
+      duration: durStr,
+      durationUnit: "month",
+      price: String(totalPrice),
+      expiryDate: computeExpiry(prev.effectiveDate, durStr, "month"),
+    }));
+    setErrors((prev) => ({
+      ...prev,
+      packageId: undefined,
+      capacity: undefined,
+      duration: undefined,
+      price: undefined,
+    }));
+  };
+
   const validateForm = (): boolean => {
     const nextErrors: FormErrors = {};
 
-    const requiredFields: Array<keyof OrganizationFormData> = [
-      "code",
-      "name",
-      "lastName",
-      "firstName",
-      "phone",
-      "username",
-      "email",
-      "timezone",
-    ];
-
-    if (!isEdit) {
-      requiredFields.push(
-        "password",
-        "capacity",
-        "duration",
-        "effectiveDate",
-        "price",
-      );
+    if (!form.name.trim()) {
+      nextErrors.name = "Vui lòng nhập tên tổ chức";
     }
 
-    requiredFields.forEach((field) => {
-      const value = form[field];
-
-      if (typeof value === "string" && !value.trim()) {
-        nextErrors[field] = "Vui lòng nhập thông tin bắt buộc";
+    if (!isEdit) {
+      if (!form.code.trim()) {
+        nextErrors.code = "Vui lòng nhập mã định danh tổ chức";
       }
-    });
+      if (!form.lastName.trim()) {
+        nextErrors.lastName = "Vui lòng nhập họ";
+      }
+      if (!form.firstName.trim()) {
+        nextErrors.firstName = "Vui lòng nhập tên";
+      }
+      if (!form.phone.trim()) {
+        nextErrors.phone = "Vui lòng nhập số điện thoại";
+      }
 
-    if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
+      const uname = form.username.trim();
+      if (!uname) {
+        nextErrors.username = "Vui lòng nhập tên đăng nhập";
+      } else if (uname.length < 3 || !/^[a-zA-Z0-9_.]+$/.test(uname)) {
+        nextErrors.username =
+          "Tên đăng nhập từ 3 ký tự, chỉ gồm chữ, số, _ hoặc .";
+      }
+
+      const pwd = form.password;
+      if (!pwd) {
+        nextErrors.password = "Vui lòng nhập mật khẩu";
+      } else if (pwd.length < 8) {
+        nextErrors.password = "Mật khẩu tối thiểu 8 ký tự";
+      } else if (
+        !/[A-Z]/.test(pwd) ||
+        !/[a-z]/.test(pwd) ||
+        !/[0-9]/.test(pwd) ||
+        !/[!@#$%^&*(),.?":{}|<>\-_=+]/.test(pwd)
+      ) {
+        nextErrors.password =
+          "Mật khẩu cần có chữ hoa, chữ thường, số và ký tự đặc biệt";
+      }
+
+      if (!form.email.trim()) {
+        nextErrors.email = "Vui lòng nhập email";
+      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+        nextErrors.email = "Email không hợp lệ";
+      }
+    } else if (
+      form.email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())
+    ) {
       nextErrors.email = "Email không hợp lệ";
     }
 
@@ -177,12 +291,17 @@ const OrganizationForm: React.FC<Props> = ({
   };
 
   const handleSubmit = () => {
-    if (!validateForm()) return;
+    if (!validateForm()) {
+      message.warning("Vui lòng điền đầy đủ các thông tin bắt buộc!");
+      return;
+    }
 
     const payload: OrganizationFormData = {
       ...form,
       code: isEdit && initialData ? initialData.code : form.code.trim(),
       name: form.name.trim(),
+      taxCode: form.taxCode?.trim() || "",
+      address: form.address?.trim() || "",
       lastName: form.lastName.trim(),
       firstName: form.firstName.trim(),
       phone: form.phone.trim(),
@@ -254,6 +373,28 @@ const OrganizationForm: React.FC<Props> = ({
             {renderError("name")}
           </div>
 
+          <div className="org-form-field">
+            <label className="org-form-label">Mã số thuế</label>
+
+            <AppInput
+              width="100%"
+              placeholder="Nhập mã số thuế"
+              value={form.taxCode}
+              onChange={(e) => updateField("taxCode", e.target.value)}
+            />
+          </div>
+
+          <div className="org-form-field">
+            <label className="org-form-label">Địa chỉ</label>
+
+            <AppInput
+              width="100%"
+              placeholder="Nhập địa chỉ tổ chức"
+              value={form.address}
+              onChange={(e) => updateField("address", e.target.value)}
+            />
+          </div>
+
           {isEdit && (
             <div className="org-form-auto-renew">
               <span className="org-form-auto-renew__label">
@@ -281,7 +422,7 @@ const OrganizationForm: React.FC<Props> = ({
 
               <AppInput
                 width="100%"
-                placeholder="Nguyễn"
+                placeholder="Nhập họ"
                 value={form.lastName}
                 onChange={(e) => updateField("lastName", e.target.value)}
               />
@@ -296,7 +437,7 @@ const OrganizationForm: React.FC<Props> = ({
 
               <AppInput
                 width="100%"
-                placeholder="Chinh"
+                placeholder="Nhập tên"
                 value={form.firstName}
                 onChange={(e) => updateField("firstName", e.target.value)}
               />
@@ -313,7 +454,7 @@ const OrganizationForm: React.FC<Props> = ({
 
               <AppInput
                 width="100%"
-                placeholder="+84 250 137 008"
+                placeholder="Nhập số điện thoại"
                 value={form.phone}
                 onChange={(e) => updateField("phone", e.target.value)}
               />
@@ -341,7 +482,7 @@ const OrganizationForm: React.FC<Props> = ({
 
               <AppInput
                 width="100%"
-                placeholder="Nguyễn"
+                placeholder="Nhập tên đăng nhập"
                 value={form.username}
                 onChange={(e) => updateField("username", e.target.value)}
               />
@@ -376,7 +517,7 @@ const OrganizationForm: React.FC<Props> = ({
             <AppInput
               width="100%"
               type="email"
-              placeholder="chinhnguyen889@gmail.com"
+              placeholder="Nhập email"
               value={form.email}
               onChange={(e) => updateField("email", e.target.value)}
             />
@@ -417,7 +558,10 @@ const OrganizationForm: React.FC<Props> = ({
                   name="organization-package"
                   className="org-form-radio"
                   checked={form.packageType === "available"}
-                  onChange={() => updateField("packageType", "available")}
+                  onChange={() => {
+                    updateField("packageType", "available");
+                    handleSelectPackage(undefined);
+                  }}
                 />
                 <span>Gói có sẵn</span>
               </label>
@@ -428,62 +572,133 @@ const OrganizationForm: React.FC<Props> = ({
                   name="organization-package"
                   className="org-form-radio"
                   checked={form.packageType === "other"}
-                  onChange={() => updateField("packageType", "other")}
+                  onChange={() => {
+                    setForm((prev) => ({
+                      ...prev,
+                      packageType: "other",
+                      packageId: undefined,
+                      capacity: "",
+                      duration: "",
+                      price: "",
+                      expiryDate: "",
+                    }));
+                  }}
                 />
                 <span>Gói khác</span>
               </label>
             </div>
 
+            {form.packageType === "available" ? (
+              <>
+                <div className="org-form-field">
+                  <label className="org-form-label">Gói cước</label>
+
+                  <AppSelect
+                    width="100%"
+                    placeholder={
+                      loadingPackages ? "Đang tải gói cước..." : "Chọn gói cước"
+                    }
+                    loading={loadingPackages}
+                    value={form.packageId}
+                    onChange={(value) =>
+                      handleSelectPackage(
+                        value ? String(value) : undefined,
+                      )
+                    }
+                    options={packages.map((pkg) => ({
+                      label: `${pkg.packageName} (${pkg.maxStorageGB}GB - ${pkg.durationMonths} tháng)`,
+                      value: pkg.id,
+                    }))}
+                  />
+                  {renderError("packageId")}
+                </div>
+
+                <div className="org-form-grid-2">
+                  <div className="org-form-field">
+                    <label className="org-form-label">Dung lượng</label>
+
+                    <AppInput
+                      width="100%"
+                      placeholder="Dung lượng (GB)"
+                      value={form.capacity ? `${form.capacity} GB` : ""}
+                      disabled
+                    />
+                  </div>
+
+                  <div className="org-form-field">
+                    <label className="org-form-label">Thời hạn</label>
+
+                    <AppInput
+                      width="100%"
+                      placeholder="Thời hạn"
+                      value={form.duration ? `${form.duration} Tháng` : ""}
+                      disabled
+                    />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="org-form-grid-2">
+                <div className="org-form-field">
+                  <label className="org-form-label">Dung lượng</label>
+
+                  <AppInput
+                    width="100%"
+                    placeholder="Nhập số GB"
+                    value={form.capacity}
+                    onChange={(e) =>
+                      updateField(
+                        "capacity",
+                        e.target.value.replace(/[^\d]/g, ""),
+                      )
+                    }
+                  />
+                  {renderError("capacity")}
+                </div>
+
+                <div className="org-form-field">
+                  <label className="org-form-label">Thời hạn</label>
+
+                  <div className="org-form-grid-2">
+                    <AppSelect
+                      width="100%"
+                      value={form.durationUnit}
+                      onChange={(value) =>
+                        updateField(
+                          "durationUnit",
+                          (value as "month" | "year") || "month",
+                        )
+                      }
+                      options={[
+                        { label: "Tháng", value: "month" },
+                        { label: "Năm", value: "year" },
+                      ]}
+                    />
+
+                    <AppInput
+                      width="100%"
+                      placeholder="Số lượng"
+                      value={form.duration}
+                      onChange={(e) =>
+                        updateField(
+                          "duration",
+                          e.target.value.replace(/[^\d]/g, ""),
+                        )
+                      }
+                    />
+                  </div>
+                  {renderError("duration")}
+                </div>
+              </div>
+            )}
+
             <div className="org-form-grid-2">
               <div className="org-form-field">
-                <label className="org-form-label">
-                  Dung lượng
-                  <span className="org-form-required">*</span>
-                </label>
-
-                <AppInput
-                  width="100%"
-                  placeholder="Nhập số GB"
-                  value={form.capacity}
-                  onChange={(e) => updateField("capacity", e.target.value)}
-                />
-                {renderError("capacity")}
-              </div>
-
-              <div className="org-form-field">
-                <label className="org-form-label">
-                  Thời hạn
-                  <span className="org-form-required">*</span>
-                </label>
-
-                <AppSelect
-                  width="100%"
-                  placeholder="Chọn loại"
-                  value={form.duration || undefined}
-                  onChange={(value) =>
-                    updateField("duration", String(value ?? ""))
-                  }
-                  options={[
-                    {
-                      label: "Tháng",
-                      value: "Tháng",
-                    },
-                  ]}
-                />
-                {renderError("duration")}
-              </div>
-            </div>
-
-            <div className="org-form-grid-2">
-              <div className="org-form-field">
-                <label className="org-form-label">
-                  Thời gian gia hạn
-                  <span className="org-form-required">*</span>
-                </label>
+                <label className="org-form-label">Thời gian gia hạn</label>
 
                 <AppDatePicker
                   width="100%"
-                  placeholder="12/12/2023"
+                  placeholder="DD/MM/YYYY"
                   value={parseDate(form.effectiveDate)}
                   onChange={(date) =>
                     updateField("effectiveDate", formatDate(date))
@@ -499,24 +714,33 @@ const OrganizationForm: React.FC<Props> = ({
                   width="100%"
                   value={form.expiryDate}
                   disabled
-                  placeholder="12/12/2023"
+                  placeholder="DD/MM/YYYY"
                 />
               </div>
             </div>
 
             <div className="org-form-grid-2">
               <div className="org-form-field">
-                <label className="org-form-label">
-                  Giá tiền
-                  <span className="org-form-required">*</span>
-                </label>
+                <label className="org-form-label">Giá tiền</label>
 
                 <div className="org-form-price-input">
                   <AppInput
                     width="100%"
                     placeholder="Nhập số tiền"
-                    value={form.price}
-                    onChange={(e) => updateField("price", e.target.value)}
+                    disabled={form.packageType === "available"}
+                    value={
+                      form.price
+                        ? new Intl.NumberFormat("vi-VN").format(
+                            Number(form.price.replace(/[^\d]/g, "")) || 0,
+                          )
+                        : ""
+                    }
+                    onChange={(e) =>
+                      updateField(
+                        "price",
+                        e.target.value.replace(/[^\d]/g, ""),
+                      )
+                    }
                   />
 
                   <span className="org-form-currency">VND</span>

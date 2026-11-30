@@ -1,6 +1,7 @@
 import type { RouteObject } from "react-router-dom";
 import { Navigate } from "react-router-dom";
 import ProtectedRoute from "../app/ProtectedRoute";
+import SystemAdminRoute from "../app/SystemAdminRoute";
 
 import MainLayout from "../layouts/MainLayout";
 import AuthLayout from "../layouts/AuthLayout/AuthLayout";
@@ -336,12 +337,15 @@ export const routes: RouteObject[] = [
       },
 
       // ===========================
-      // SYSTEM USER
+      // SYSTEM USER (chỉ dành cho System Admin)
       // ===========================
       {
-        path: SYSTEM_ROUTES.ROOT,
-        element: <MainLayout variant="system-user" />,
+        element: <SystemAdminRoute />,
         children: [
+          {
+            path: SYSTEM_ROUTES.ROOT,
+            element: <MainLayout variant="system-user" />,
+            children: [
           {
             index: true,
             element: <Navigate to={SYSTEM_ROUTES.DASHBOARD} replace />,
@@ -412,6 +416,8 @@ export const routes: RouteObject[] = [
           {
             path: SYSTEM_ROUTES.SETTINGS_NEWS_MODE,
             element: <ComingSoonPage title="Chế độ tạo bản tin" />,
+          },
+        ],
           },
         ],
       },

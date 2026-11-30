@@ -8,6 +8,7 @@ import type { AuthField, AuthFormValues } from "../../components/auth/AuthForm";
 
 import { authApi } from "../../api/authApi";
 import { authStorage } from "../../utils/authStorage";
+import { getPostLoginRedirectPath } from "../../utils/authRole";
 
 import "./LoginPage.css";
 import { ROUTES } from "../../constants/route.constants";
@@ -72,13 +73,10 @@ function LoginPage() {
 
       message.success("Đăng nhập thành công!");
 
-      const from = location.state?.from;
-      const redirectPath =
-        typeof from?.pathname === "string" &&
-        from.pathname.startsWith("/") &&
-        !from.pathname.startsWith("//")
-          ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}`
-          : "/dashboard";
+      const redirectPath = getPostLoginRedirectPath(
+        result.user,
+        location.state?.from,
+      );
 
       navigate(redirectPath, { replace: true });
     } catch (error) {

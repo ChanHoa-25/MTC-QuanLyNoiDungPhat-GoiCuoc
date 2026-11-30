@@ -9,6 +9,7 @@ import AppInput from "../../../../../components/common/AppInput";
 import AppTextarea from "../../../../../components/common/AppTextArea";
 import AppSelect from "../../../../../components/common/AppSelect";
 import AppDatePicker from "../../../../../components/common/AppDatePicker";
+import { organizationApi } from "../../../../../api/organizationApi";
 
 import type {
   NotificationFormValues,
@@ -78,9 +79,24 @@ const NotificationForm: React.FC<Props> = ({
   const isEdit = mode === "edit";
 
   const [form, setForm] = useState<NotificationFormValues>(createEmptyForm);
+  const [availableOrgs, setAvailableOrgs] = useState<string[]>(AVAILABLE_ORGS);
 
   useEffect(() => {
     if (!open) return;
+
+    let active = true;
+    const loadOrgs = async () => {
+      try {
+        const res = await organizationApi.getAll();
+        if (active && res.success && Array.isArray(res.data) && res.data.length > 0) {
+          setAvailableOrgs(res.data.map((org) => org.organizationName));
+        }
+      } catch {
+        // Giữ danh sách dự phòng nếu không gọi được API
+      }
+    };
+
+    void loadOrgs();
 
     if (isEdit && initialData) {
       const scheduled = parseScheduledTime(initialData.sendTime);
@@ -97,6 +113,10 @@ const NotificationForm: React.FC<Props> = ({
     } else {
       setForm(createEmptyForm());
     }
+
+    return () => {
+      active = false;
+    };
   }, [open, isEdit, initialData]);
 
   const updateForm = (patch: Partial<NotificationFormValues>) => {
@@ -257,7 +277,7 @@ const NotificationForm: React.FC<Props> = ({
               placeholder="Chọn thêm tổ chức nhận thông báo..."
               value={undefined}
               onChange={(value) => handleAddReceiver(String(value ?? ""))}
-              options={AVAILABLE_ORGS.filter(
+              options={availableOrgs.filter(
                 (org) => !form.receivers.includes(org),
               ).map((org) => ({
                 label: org,

@@ -7,6 +7,7 @@ import { authApi } from "../../api/authApi";
 import { authStorage } from "../../utils/authStorage";
 import { ROUTES } from "../../constants/route.constants";
 import { usePermission } from "../../contexts/PermissionContext";
+import { getPostLoginRedirectPath } from "../../utils/authRole";
 
 import "./TwoFactorPage.css";
 
@@ -76,16 +77,7 @@ function TwoFactorPage() {
 
       message.success("Xác thực thành công!");
 
-      const from = state?.from;
-
-      const redirectPath =
-        typeof from?.pathname === "string" &&
-        from.pathname.startsWith("/") &&
-        !from.pathname.startsWith("//") &&
-        from.pathname !== ROUTES.LOGIN &&
-        from.pathname !== ROUTES.VERIFY_2FA
-          ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}`
-          : ROUTES.DASHBOARD;
+      const redirectPath = getPostLoginRedirectPath(result.user, state?.from);
 
       navigate(redirectPath, { replace: true });
     } catch (error) {

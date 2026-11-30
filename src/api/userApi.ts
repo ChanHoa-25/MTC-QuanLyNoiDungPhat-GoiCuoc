@@ -23,20 +23,20 @@ export interface CreateUserDto {
   username: string;
   password: string;
   fullName: string;
-  email: string;
-  phoneNumber: string;
-  organizationId: string;
-  facilityId: string;
+  email?: string | null;
+  phoneNumber?: string | null;
+  organizationId?: string | null;
+  facilityId?: string | null;
   roleId: string;
   isActive: boolean;
 }
 export interface UpdateUserDto {
   fullName: string;
-  email: string;
-  phoneNumber: string;
-  organizationId: string;
-  facilityId: string;
-  roleId: string;
+  email?: string | null;
+  phoneNumber?: string | null;
+  organizationId?: string | null;
+  facilityId?: string | null;
+  roleId?: string | null;
   isActive: boolean;
 }
 

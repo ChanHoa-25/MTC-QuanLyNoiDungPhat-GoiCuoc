@@ -31,12 +31,29 @@ function unwrapResponse<T>(response: ApiResponse<T>): T {
   return response.data;
 }
 
+export interface CreateRoleDto {
+  roleCode: string;
+  roleName: string;
+  description: string;
+  organizationId?: string | null;
+}
+
 export const rolesApi = {
   // Lấy danh sách vai trò
   getRoles: async (organizationId?: string | null): Promise<Role[]> => {
     const response = await axiosInstance.get<ApiResponse<Role[]>>("/Roles", {
       params: organizationId ? { organizationId } : undefined,
     });
+
+    return unwrapResponse(response.data);
+  },
+
+  // Tạo vai trò mới (ví dụ vai trò riêng cho tổ chức)
+  createRole: async (data: CreateRoleDto): Promise<Role> => {
+    const response = await axiosInstance.post<ApiResponse<Role>>(
+      "/Roles",
+      data,
+    );
 
     return unwrapResponse(response.data);
   },
@@ -56,5 +73,22 @@ export const rolesApi = {
       await axiosInstance.get<ApiResponse<Permission[]>>("/Roles/permissions");
 
     return unwrapResponse(response.data);
+  },
+
+  // Gán danh sách quyền cho vai trò
+  assignPermissions: async (
+    roleId: string,
+    permissionIds: string[],
+  ): Promise<void> => {
+    const response = await axiosInstance.post<ApiResponse<unknown>>(
+      `/Roles/${encodeURIComponent(roleId)}/permissions`,
+      { permissionIds },
+    );
+
+    if (!response.data.success) {
+      throw new Error(
+        response.data.message || "Không thể phân quyền cho vai trò.",
+      );
+    }
   },
 };
