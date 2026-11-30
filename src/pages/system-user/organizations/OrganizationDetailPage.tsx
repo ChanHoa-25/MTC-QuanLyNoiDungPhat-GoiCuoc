@@ -1,10 +1,12 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 import type { DateRangeValue } from "../../../components/common/AppDateRangePicker";
 import dayjs from "dayjs";
 import { FilePlus, PlusCircle, X } from "lucide-react";
 
 import "./OrganizationDetailPage.css";
+
+import mediaApi from "../../../api/mediaApi";
 
 import AppButton from "../../../components/common/AppButton";
 import AppStatusTag from "../../../components/common/AppStatusTag";
@@ -114,6 +116,45 @@ const OrganizationDetailPage: React.FC<Props> = ({
 }) => {
   const [dateRange, setDateRange] = useState<DateRangeValue>([null, null]);
   const [keyword, setKeyword] = useState("");
+  const [usedStorageGB, setUsedStorageGB] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadStorageUsage = async () => {
+      try {
+        const items = await mediaApi.getAll();
+        if (!active || !Array.isArray(items)) return;
+
+        const orgBytes = items
+          .filter((item) => item.organizationId === org.id)
+          .reduce((acc, item) => acc + (Number(item.fileSize) || 0), 0);
+
+        setUsedStorageGB(
+          Math.round((orgBytes / (1024 * 1024 * 1024)) * 100) / 100,
+        );
+      } catch {
+        if (active) setUsedStorageGB(0);
+      }
+    };
+
+    void loadStorageUsage();
+
+    return () => {
+      active = false;
+    };
+  }, [org.id]);
+
+  const totalStorageGB = useMemo(() => {
+    if (!org.packageInfo || org.packageInfo === "Chưa có gói") return 0;
+    const match = org.packageInfo.match(/(\d+(?:\.\d+)?)\s*GB/i);
+    return match ? Number(match[1]) : 0;
+  }, [org.packageInfo]);
+
+  const storagePercent = useMemo(() => {
+    if (totalStorageGB <= 0) return 0;
+    return Math.min(100, Math.round((usedStorageGB / totalStorageGB) * 100));
+  }, [usedStorageGB, totalStorageGB]);
 
   const filteredTransactions = useMemo(() => {
     const normalizedKeyword = keyword.trim().toLowerCase();
@@ -210,11 +251,16 @@ const OrganizationDetailPage: React.FC<Props> = ({
 
             <div className="org-detail-info-row org-detail-info-row--storage">
               <span className="org-detail-label">Dung lượng sử dụng:</span>
-              <strong>2GB / 3GB</strong>
+              <strong>
+                {usedStorageGB}GB / {totalStorageGB}GB
+              </strong>
             </div>
 
             <div className="org-progress-bg">
-              <div className="org-progress-fill" />
+              <div
+                className="org-progress-fill"
+                style={{ width: `${storagePercent}%` }}
+              />
             </div>
 
             <h3 className="org-detail-title org-detail-title--account">

@@ -547,6 +547,41 @@ const OrganizationsPage: React.FC = () => {
     return error instanceof Error ? error.message : fallback;
   };
 
+  const ensureOrganizationAdminRole = async (
+    organizationId: string,
+  ): Promise<string> => {
+    const orgRoles = await rolesApi.getRoles(organizationId).catch(() => []);
+    const existingOrgAdmin = orgRoles.find(
+      (r) =>
+        r.organizationId === organizationId &&
+        r.roleCode.toUpperCase() === "ORG_ADMIN",
+    );
+    if (existingOrgAdmin) {
+      return existingOrgAdmin.id;
+    }
+
+    const createdRole = await rolesApi.createRole({
+      roleCode: "ORG_ADMIN",
+      roleName: "Quản trị viên tổ chức",
+      description: "Quản trị viên trong phạm vi tổ chức",
+      organizationId,
+    });
+
+    const allPermissions = await rolesApi.getPermissions().catch(() => []);
+    const systemOnlyCodes = new Set(["PACKAGE_MANAGE", "AUDITLOG_VIEW"]);
+    const orgPermissionIds = allPermissions
+      .filter((p) => !systemOnlyCodes.has(p.permissionCode))
+      .map((p) => p.id);
+
+    if (orgPermissionIds.length > 0) {
+      await rolesApi
+        .assignPermissions(createdRole.id, orgPermissionIds)
+        .catch(() => null);
+    }
+
+    return createdRole.id;
+  };
+
   const handleCreateOrganization = async (payload: OrganizationFormData) => {
     const trimmedUsername = payload.username.trim();
     const trimmedEmail = payload.email.trim();
@@ -602,14 +637,8 @@ const OrganizationsPage: React.FC = () => {
 
         if (trimmedUsername && payload.password.trim()) {
           try {
-            const roleList = await rolesApi.getRoles();
-            const adminRole =
-              roleList.find((r) => r.roleCode === "ADMINISTRATOR") ||
-              roleList[0];
-
-            if (!adminRole) {
-              throw new Error("Không tìm thấy vai trò Quản trị viên.");
-            }
+            const orgAdminRoleId =
+              await ensureOrganizationAdminRole(createdOrgId);
 
             await userApi.create({
               username: trimmedUsername,
@@ -621,7 +650,7 @@ const OrganizationsPage: React.FC = () => {
               phoneNumber: payload.phone.trim() || null,
               organizationId: createdOrgId,
               facilityId: null,
-              roleId: adminRole.id,
+              roleId: orgAdminRoleId,
               isActive: true,
             });
           } catch (userErr) {
@@ -742,23 +771,20 @@ const OrganizationsPage: React.FC = () => {
           }
         } else if (payload.username.trim()) {
           try {
-            const roleList = await rolesApi.getRoles();
-            const adminRole =
-              roleList.find((r) => r.roleCode === "ADMINISTRATOR") ||
-              roleList[0];
-            if (adminRole) {
-              await userApi.create({
-                username: payload.username.trim(),
-                password: payload.password.trim() || "Mtc@123456",
-                fullName: fullName || payload.username.trim(),
-                email: payload.email.trim() || null,
-                phoneNumber: payload.phone.trim() || null,
-                organizationId: selectedOrg.id,
-                facilityId: null,
-                roleId: adminRole.id,
-                isActive: true,
-              });
-            }
+            const orgAdminRoleId = await ensureOrganizationAdminRole(
+              selectedOrg.id,
+            );
+            await userApi.create({
+              username: payload.username.trim(),
+              password: payload.password.trim() || "Mtc@123456",
+              fullName: fullName || payload.username.trim(),
+              email: payload.email.trim() || null,
+              phoneNumber: payload.phone.trim() || null,
+              organizationId: selectedOrg.id,
+              facilityId: null,
+              roleId: orgAdminRoleId,
+              isActive: true,
+            });
           } catch (userErr) {
             message.warning(
               `Đã cập nhật tổ chức, nhưng tạo tài khoản gặp lỗi: ${getApiErrorMessage(
@@ -812,26 +838,54 @@ const OrganizationsPage: React.FC = () => {
       setSavingPackage(true);
 
       if (currentSub) {
-        const res = await subscriptionApi.schedulePackageChange(
-          currentSub.id,
-          {
-            newPackageId: !isCustom ? data.packageId : null,
-            customPackageName: customName,
+        const isFutureSchedule =
+          parsedStart.isValid() && parsedStart.isAfter(dayjs(), "day");
+
+        if (isFutureSchedule) {
+          const res = await subscriptionApi.schedulePackageChange(
+            currentSub.id,
+            {
+              newPackageId: !isCustom ? data.packageId : null,
+              customPackageName: customName,
+              customStorageGB: isCustom ? Number(data.capacity) : null,
+              customMaxDevices: isCustom ? (data.maxDevices ?? 10) : null,
+              customDurationMonths: isCustom ? durationMonths : null,
+              customPrice: isCustom ? data.price : null,
+              effectiveAt: startIso,
+            },
+          );
+
+          if (res.success) {
+            message.success(res.message || "Đã đặt lịch thay đổi gói cước!");
+            setIsPackageModalOpen(false);
+            await fetchOrganizations();
+            await fetchPendingPackageChange(selectedOrg.id);
+          } else {
+            message.error(res.message || "Đặt lịch đổi gói thất bại.");
+          }
+        } else {
+          const res = await subscriptionApi.update(currentSub.id, {
+            packageId: !isCustom ? data.packageId : null,
+            startDate: startIso,
+            endDate: endIso,
+            status: "Đang hoạt động",
             customStorageGB: isCustom ? Number(data.capacity) : null,
             customMaxDevices: isCustom ? (data.maxDevices ?? 10) : null,
             customDurationMonths: isCustom ? durationMonths : null,
             customPrice: isCustom ? data.price : null,
-            effectiveAt: startIso,
-          },
-        );
+            customPackageName: customName,
+            actualPrice: data.amountDue ?? data.price,
+            notes: currentSub.notes ?? null,
+          });
 
-        if (res.success) {
-          message.success(res.message || "Đã đặt lịch thay đổi gói cước!");
-          setIsPackageModalOpen(false);
-          await fetchOrganizations();
-          await fetchPendingPackageChange(selectedOrg.id);
-        } else {
-          message.error(res.message || "Thay đổi gói cước thất bại.");
+          if (res.success) {
+            message.success("Thay đổi gói cước ngay thành công!");
+            setIsPackageModalOpen(false);
+            await fetchOrganizations();
+            await fetchPendingPackageChange(selectedOrg.id);
+          } else {
+            message.error(res.message || "Thay đổi gói cước thất bại.");
+          }
         }
       } else {
         const res = await subscriptionApi.create({
@@ -1302,6 +1356,7 @@ const OrganizationsPage: React.FC = () => {
                   selectedRowKeys,
                   onChange: (keys) => setSelectedRowKeys([...keys]),
                 }}
+                scroll={{ x: "max-content" }}
                 pagination={{ pageSize: 10 }}
               />
             </div>
@@ -1365,6 +1420,17 @@ const OrganizationsPage: React.FC = () => {
         onClose={() => setIsPackageModalOpen(false)}
         onSave={handleSavePackage}
         saving={savingPackage}
+        currentSubscription={
+          selectedOrg
+            ? subscriptions.find(
+                (s) =>
+                  s.organizationId === selectedOrg.id &&
+                  s.status === "Đang hoạt động",
+              ) ||
+              subscriptions.find((s) => s.organizationId === selectedOrg.id) ||
+              null
+            : null
+        }
       />
 
       {confirmType && (

@@ -6,6 +6,7 @@ import type { Dayjs } from "dayjs";
 import "./OrganizationPackage.css";
 
 import { packageApi } from "../../../../../api/packageApi";
+import type { SubscriptionDto } from "../../../../../api/subscriptionApi";
 
 import AppModal from "../../../../../components/common/AppModal";
 import AppButton from "../../../../../components/common/AppButton";
@@ -18,6 +19,7 @@ interface Props {
   onClose: () => void;
   onSave?: (data: PackageFormData) => void | Promise<void>;
   saving?: boolean;
+  currentSubscription?: SubscriptionDto | null;
 }
 
 type PackageMode = "available" | "custom";
@@ -44,6 +46,8 @@ export interface PackageFormData {
   expiryDate: string;
   price: number;
   maxDevices?: number;
+  bonusDays?: number;
+  amountDue?: number;
 }
 
 interface FormErrors {
@@ -77,6 +81,7 @@ const OrganizationPackage: React.FC<Props> = ({
   onClose,
   onSave,
   saving = false,
+  currentSubscription = null,
 }) => {
   const [availablePackages, setAvailablePackages] = useState<
     AvailablePackage[]
@@ -119,6 +124,71 @@ const OrganizationPackage: React.FC<Props> = ({
     currentDurationUnit,
   );
 
+  const quoteSummary = (() => {
+    if (!currentSubscription || !effectiveDate || currentPrice <= 0) {
+      return {
+        discount: 0,
+        amountDue: currentPrice,
+        bonusDays: 0,
+      };
+    }
+
+    const oldPkg = currentSubscription.packageId
+      ? availablePackages.find((p) => p.id === currentSubscription.packageId)
+      : undefined;
+    const oldTotal = oldPkg
+      ? oldPkg.price
+      : Number(currentSubscription.customPrice ?? currentSubscription.actualPrice ?? 0);
+
+    const oldStart = dayjs(currentSubscription.startDate).startOf("day");
+    const oldEnd = dayjs(currentSubscription.endDate).startOf("day");
+    const oldDays = Math.max(0, oldEnd.diff(oldStart, "day"));
+
+    const newMonths =
+      currentDurationUnit === "year" ? currentDuration * 12 : currentDuration;
+    const newStart = effectiveDate.startOf("day");
+    const newDays =
+      newMonths > 0
+        ? Math.max(1, newStart.add(newMonths, "month").diff(newStart, "day"))
+        : 0;
+
+    if (oldDays <= 0 || newDays <= 0 || oldTotal <= 0) {
+      return {
+        discount: 0,
+        amountDue: currentPrice,
+        bonusDays: 0,
+      };
+    }
+
+    const usedDays = Math.min(
+      oldDays,
+      Math.max(0, newStart.diff(oldStart, "day")),
+    );
+    const credit = Math.max(0, oldTotal - usedDays * (oldTotal / oldDays));
+    const oldDaily = oldTotal / oldDays;
+    const newDaily = currentPrice / newDays;
+
+    if (newDaily < oldDaily) {
+      const bonusDays = newDaily <= 0 ? 0 : Math.floor(credit / newDaily);
+      return { discount: 0, amountDue: 0, bonusDays };
+    }
+
+    if (newDaily > oldDaily) {
+      const discount = Math.round(credit);
+      return {
+        discount,
+        amountDue: Math.max(0, Math.round(currentPrice - discount)),
+        bonusDays: 0,
+      };
+    }
+
+    return {
+      discount: 0,
+      amountDue: currentPrice,
+      bonusDays: 0,
+    };
+  })();
+
   useEffect(() => {
     if (!open) return;
 
@@ -127,7 +197,7 @@ const OrganizationPackage: React.FC<Props> = ({
     setCapacity("");
     setDuration("");
     setDurationUnit("month");
-    setEffectiveDate(dayjs().add(1, "day"));
+    setEffectiveDate(dayjs());
     setPrice("");
     setErrors({});
 
@@ -193,8 +263,15 @@ const OrganizationPackage: React.FC<Props> = ({
   const validateForm = (): boolean => {
     const nextErrors: FormErrors = {};
 
-    if (isAvailable && !packageId) {
-      nextErrors.packageId = "Vui lòng chọn gói cước";
+    if (isAvailable) {
+      if (!packageId) {
+        nextErrors.packageId = "Vui lòng chọn gói cước";
+      } else if (
+        currentSubscription?.packageId &&
+        packageId === currentSubscription.packageId
+      ) {
+        nextErrors.packageId = "Không được chọn trùng gói cước đang sử dụng";
+      }
     }
 
     if (!isAvailable) {
@@ -209,10 +286,23 @@ const OrganizationPackage: React.FC<Props> = ({
       if (!price || parseMoney(price) <= 0) {
         nextErrors.price = "Vui lòng nhập giá tiền hợp lệ";
       }
+
+      const durMonths =
+        durationUnit === "year" ? Number(duration) * 12 : Number(duration);
+      if (
+        currentSubscription &&
+        !currentSubscription.packageId &&
+        Number(capacity) === currentSubscription.customStorageGB &&
+        durMonths === currentSubscription.customDurationMonths
+      ) {
+        nextErrors.capacity = "Không được chọn trùng gói cước đang sử dụng";
+      }
     }
 
     if (!effectiveDate) {
       nextErrors.effectiveDate = "Vui lòng chọn thời gian hiệu lực";
+    } else if (effectiveDate.isBefore(dayjs(), "day")) {
+      nextErrors.effectiveDate = "Không được chọn ngày trong quá khứ";
     }
 
     setErrors(nextErrors);
@@ -220,8 +310,13 @@ const OrganizationPackage: React.FC<Props> = ({
     return Object.keys(nextErrors).length === 0;
   };
 
+  const finalExpiryDate =
+    expiryDate && quoteSummary.bonusDays > 0
+      ? expiryDate.add(quoteSummary.bonusDays, "day")
+      : expiryDate;
+
   const handleSave = async () => {
-    if (!validateForm() || !effectiveDate || !expiryDate) {
+    if (!validateForm() || !effectiveDate || !finalExpiryDate) {
       return;
     }
 
@@ -233,9 +328,11 @@ const OrganizationPackage: React.FC<Props> = ({
       duration: currentDuration,
       durationUnit: currentDurationUnit,
       effectiveDate: effectiveDate.format("DD/MM/YYYY"),
-      expiryDate: expiryDate.format("DD/MM/YYYY"),
+      expiryDate: finalExpiryDate.format("DD/MM/YYYY"),
       price: currentPrice,
       maxDevices: isAvailable ? selectedPackage?.maxDevices : 10,
+      bonusDays: quoteSummary.bonusDays,
+      amountDue: quoteSummary.amountDue,
     };
 
     if (onSave) {
@@ -321,10 +418,16 @@ const OrganizationPackage: React.FC<Props> = ({
                     packageId: undefined,
                   }));
                 }}
-                options={availablePackages.map((item) => ({
-                  label: item.name,
-                  value: item.id,
-                }))}
+                options={availablePackages.map((item) => {
+                  const isCurrent = item.id === currentSubscription?.packageId;
+                  return {
+                    label: isCurrent
+                      ? `${item.name} (Đang sử dụng)`
+                      : item.name,
+                    value: item.id,
+                    disabled: isCurrent,
+                  };
+                })}
               />
 
               {errors.packageId && (
@@ -439,6 +542,9 @@ const OrganizationPackage: React.FC<Props> = ({
             <AppDatePicker
               width="100%"
               value={effectiveDate}
+              disabledDate={(current) =>
+                Boolean(current && current.isBefore(dayjs().startOf("day")))
+              }
               onChange={(value) => {
                 setEffectiveDate(value);
                 setErrors((prev) => ({
@@ -446,7 +552,7 @@ const OrganizationPackage: React.FC<Props> = ({
                   effectiveDate: undefined,
                 }));
               }}
-              placeholder="12/12/2023"
+              placeholder="DD/MM/YYYY"
             />
 
             {errors.effectiveDate && (
@@ -459,8 +565,8 @@ const OrganizationPackage: React.FC<Props> = ({
 
             <AppInput
               width="100%"
-              value={expiryDate ? expiryDate.format("DD/MM/YYYY") : ""}
-              placeholder="12/12/2023"
+              value={finalExpiryDate ? finalExpiryDate.format("DD/MM/YYYY") : ""}
+              placeholder="DD/MM/YYYY"
               disabled
             />
           </div>
@@ -494,13 +600,21 @@ const OrganizationPackage: React.FC<Props> = ({
           )}
         </div>
 
-        {!isAvailable && (
+        {(currentPrice > 0 || quoteSummary.discount > 0 || quoteSummary.bonusDays > 0) && (
           <div className="org-pkg-summary">
-            <div>- 100.000 VND</div>
-            <div className="org-pkg-summary-total">
-              Tổng thực thu{" "}
-              {formatMoney(Math.max(0, parseMoney(price) - 100000))} VND
-            </div>
+            {quoteSummary.bonusDays > 0 ? (
+              <>
+                <div>+ {quoteSummary.bonusDays} ngày sử dụng (Hạ gói)</div>
+                <div className="org-pkg-summary-total">Tổng thực thu 0 VND</div>
+              </>
+            ) : (
+              <>
+                <div>- {formatMoney(quoteSummary.discount)} VND</div>
+                <div className="org-pkg-summary-total">
+                  Tổng thực thu {formatMoney(quoteSummary.amountDue)} VND
+                </div>
+              </>
+            )}
           </div>
         )}
 
