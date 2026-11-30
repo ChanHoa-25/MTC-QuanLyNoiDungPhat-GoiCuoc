@@ -335,4 +335,3 @@ export function mapDetailDtoToBroadcastItem(dto: BroadcastDetailResponseDto): Br
     canResume: dto.canResume,
   };
 }
-
