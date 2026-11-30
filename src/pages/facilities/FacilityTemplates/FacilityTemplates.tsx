@@ -1,16 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Key } from "react";
 import { message } from "antd";
 import { useNavigate } from "react-router-dom";
+import dayjs from "dayjs";
 
 import TemplateList from "../../../components/templates/TemplateList";
-
-import { createFacilityTemplatesMock } from "../data/facilitiesTemplates.mock";
-import {
-  getStoredTemplates,
-  getDeletedTemplateIds,
-  deleteStoredTemplates,
-} from "../data/facilityTemplateStorage";
+import { templateApi } from "../../../api/templateApi";
 
 import type { FacilityTemplate } from "../types/facilityTemplate.types";
 import type { Facility } from "../types/facility.types";
@@ -25,39 +20,6 @@ interface FacilityTemplatesProps {
   onDeleteComplete?: () => void;
 }
 
-function loadFacilityTemplates(facilityId: string): FacilityTemplate[] {
-  const deletedIds = new Set(getDeletedTemplateIds(facilityId));
-
-  const mockTemplates = createFacilityTemplatesMock(facilityId);
-
-  const storedTemplates = getStoredTemplates().filter(
-    (template) =>
-      template.facilityId === facilityId && !deletedIds.has(template.id),
-  );
-
-  const convertedTemplates: FacilityTemplate[] = storedTemplates.map(
-    (template) => ({
-      id: template.id,
-      facilityId: template.facilityId,
-      name: template.name,
-      aspectRatio:
-        template.screenWidth && template.screenHeight
-          ? `${template.screenWidth} x ${template.screenHeight}`
-          : "-",
-      createdAt: template.createdAt,
-      createdBy: "Tuyết Nguyễn",
-    }),
-  );
-
-  const storedIds = new Set(convertedTemplates.map((template) => template.id));
-
-  const remainingMockTemplates = mockTemplates.filter(
-    (template) => !storedIds.has(template.id) && !deletedIds.has(template.id),
-  );
-
-  return [...remainingMockTemplates, ...convertedTemplates];
-}
-
 function FacilityTemplates({
   facility,
   selectedRowKeys,
@@ -69,22 +31,86 @@ function FacilityTemplates({
 }: FacilityTemplatesProps) {
   const navigate = useNavigate();
 
-  const [templates, setTemplates] = useState<FacilityTemplate[]>(() =>
-    loadFacilityTemplates(facility.id),
-  );
+  const [templates, setTemplates] = useState<FacilityTemplate[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const handledDeleteRequestRef = useRef(deleteRequestId);
+  const fetchRequestRef = useRef(0);
 
+  const fetchTemplates = useCallback(async () => {
+    const requestId = ++fetchRequestRef.current;
+
+    try {
+      setLoading(true);
+
+      const res = await templateApi.getAll({
+        organizationId: facility.organizationId,
+        facilityId: facility.id,
+      });
+
+      if (requestId !== fetchRequestRef.current) return;
+
+      if (!Array.isArray(res)) {
+        throw new Error("Dữ liệu bản mẫu không hợp lệ");
+      }
+
+      const mapped: FacilityTemplate[] = res
+        .filter(
+          (item) =>
+            item.organizationId === facility.organizationId &&
+            item.facilityId === facility.id,
+        )
+        .sort(
+          (a, b) => dayjs(b.createdAt).valueOf() - dayjs(a.createdAt).valueOf(),
+        )
+        .map((item) => ({
+          id: item.id,
+          facilityId: item.facilityId,
+          name: item.templateName,
+
+          aspectRatio:
+            item.width > 0 && item.height > 0
+              ? `${item.width} x ${item.height}`
+              : "-",
+
+          createdAt: dayjs(item.createdAt).isValid()
+            ? dayjs(item.createdAt).format("DD/MM/YYYY HH:mm:ss")
+            : item.createdAt,
+
+          createdBy: item.createdByName || "-",
+        }));
+
+      setTemplates(mapped);
+    } catch (error) {
+      if (requestId !== fetchRequestRef.current) return;
+
+      setTemplates([]);
+
+      message.error(
+        error instanceof Error
+          ? error.message
+          : "Không thể tải danh sách bản mẫu",
+      );
+    } finally {
+      if (requestId === fetchRequestRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [facility.id, facility.organizationId]);
+  // Tải danh sách khi thay đổi cơ sở
   useEffect(() => {
-    setTemplates(loadFacilityTemplates(facility.id));
-    handledDeleteRequestRef.current = deleteRequestId;
-    // Chỉ chạy lại khi đổi cơ sở
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [facility.id]);
+    setTemplates([]);
+    void fetchTemplates();
 
+    return () => {
+      fetchRequestRef.current += 1;
+    };
+  }, [fetchTemplates]);
+
+  // Tải lại danh sách khi dữ liệu thay đổi
   useEffect(() => {
     const handleTemplatesChanged = () => {
-      setTemplates(loadFacilityTemplates(facility.id));
+      void fetchTemplates();
     };
 
     window.addEventListener("mtc-templates-changed", handleTemplatesChanged);
@@ -99,8 +125,9 @@ function FacilityTemplates({
 
       window.removeEventListener("focus", handleTemplatesChanged);
     };
-  }, [facility.id]);
+  }, [fetchTemplates]);
 
+  // Xử lý yêu cầu xóa bản mẫu
   useEffect(() => {
     if (deleteRequestId === handledDeleteRequestRef.current) {
       return;
@@ -108,7 +135,7 @@ function FacilityTemplates({
 
     handledDeleteRequestRef.current = deleteRequestId;
 
-    const selectedIds = new Set(selectedRowKeys);
+    const selectedIds = new Set(selectedRowKeys.map(String));
 
     const idsToDelete = templates
       .filter(
@@ -117,20 +144,44 @@ function FacilityTemplates({
       )
       .map((template) => template.id);
 
-    if (idsToDelete.length > 0) {
-      try {
-        deleteStoredTemplates(facility.id, idsToDelete);
-
-        setTemplates(loadFacilityTemplates(facility.id));
-
-        message.success(`Đã xóa ${idsToDelete.length} bản mẫu thành công`);
-      } catch {
-        message.error("Không thể xóa bản mẫu");
-      }
+    if (idsToDelete.length === 0) {
+      onDeleteComplete?.();
+      return;
     }
 
-    onSelectionChange([]);
-    onDeleteComplete?.();
+    const handleDelete = async () => {
+      try {
+        const results = await Promise.allSettled(
+          idsToDelete.map((id) => templateApi.delete(id)),
+        );
+
+        const successIds = idsToDelete.filter(
+          (_, index) => results[index].status === "fulfilled",
+        );
+
+        const failedIds = idsToDelete.filter(
+          (_, index) => results[index].status === "rejected",
+        );
+
+        if (successIds.length > 0) {
+          message.success(`Đã xóa ${successIds.length} bản mẫu thành công`);
+        }
+
+        if (failedIds.length > 0) {
+          message.error(`Không thể xóa ${failedIds.length} bản mẫu`);
+        }
+
+        onSelectionChange(failedIds);
+
+        await fetchTemplates();
+      } catch {
+        message.error("Không thể xóa bản mẫu");
+      } finally {
+        onDeleteComplete?.();
+      }
+    };
+
+    void handleDelete();
   }, [
     deleteRequestId,
     templates,
@@ -138,8 +189,10 @@ function FacilityTemplates({
     facility.id,
     onSelectionChange,
     onDeleteComplete,
+    fetchTemplates,
   ]);
 
+  // Điều hướng đến trang thêm bản mẫu
   useEffect(() => {
     if (!openCreate) return;
 
@@ -159,6 +212,7 @@ function FacilityTemplates({
       }
       onDetail={(id) => navigate(`/facilities/${facility.id}/templates/${id}`)}
       pageSize={10}
+      loading={loading}
     />
   );
 }
