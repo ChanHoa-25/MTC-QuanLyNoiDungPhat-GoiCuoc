@@ -28,7 +28,7 @@ export interface DashboardStatCardProps {
   variant: DashboardStatVariant;
   icon?: LucideIcon;
   title: string;
-  value: number;
+  value: number | string;
   total?: number;
   unit?: string;
   className?: string;

@@ -4,6 +4,7 @@ import { facilityApi } from "./facilityApi";
 import { deviceApi } from "./deviceApi";
 import { broadcastApi } from "./broadcastApi";
 import { mediaApi } from "./mediaApi";
+import axiosInstance from "./axiosInstance";
 
 import type {
   FacilityReportItem,
@@ -34,7 +35,22 @@ export interface ReportFilterParams {
   date?: Dayjs | null;
   time?: Dayjs | null;
 }
+export interface SystemStorageReport {
+  organizations: number;
+  usedBytes: number;
+  quotaBytes: number;
+  averageUsagePercent: number;
+  mediaBytes: number;
+  deviceLogBytes: number;
+  screenshotBytes: number;
+  auditLogBytes: number;
+}
 
+export interface SystemReportParams {
+  from?: string;
+  to?: string;
+  period?: "day" | "month" | "year";
+}
 const CHART_COLORS = [
   { color: "#34CD26", bg: "#E3FFE1" },
   { color: "#5490EB", bg: "#E1EDFF" },
@@ -44,10 +60,19 @@ const CHART_COLORS = [
   { color: "#72F27F", bg: "#E7FDE9" },
   { color: "#FFC93F", bg: "#FFF7DF" },
 ];
-
 export const reportApi = {
-  /**
-   * Báo cáo cơ sở: danh sách cơ sở, số cấp con, phân bố thiết bị theo nhà cung cấp
+  getSystemReport: async <T>(
+    reportCode: string,
+    params?: SystemReportParams,
+  ): Promise<T> => {
+    const response = await axiosInstance.get<T>(
+      `/reports/system/${encodeURIComponent(reportCode)}`,
+      { params },
+    );
+
+    return response.data;
+  },
+  /* Báo cáo cơ sở: danh sách cơ sở, số cấp con, phân bố thiết bị theo nhà cung cấp
    */
   getFacilityReports: async (
     params?: ReportFilterParams,
@@ -57,7 +82,8 @@ export const reportApi = {
     circleStats: FacilityCircleStatistic[];
   }> => {
     try {
-      const orgId = params?.organizationId || "94edb2c4-12d3-4ac2-b637-a39a82e0f589";
+      const orgId =
+        params?.organizationId || "94edb2c4-12d3-4ac2-b637-a39a82e0f589";
       const [facilitiesRes, devices] = await Promise.all([
         facilityApi.getByOrganization(orgId),
         deviceApi.getAll({ organizationId: orgId }).catch(() => []),
@@ -81,20 +107,25 @@ export const reportApi = {
       }
       if (params?.time) {
         filteredDevices = filteredDevices.filter((d) =>
-          d.createdAt ? dayjs(d.createdAt).format("HH") === params.time!.format("HH") : true,
+          d.createdAt
+            ? dayjs(d.createdAt).format("HH") === params.time!.format("HH")
+            : true,
         );
       }
 
       // Lấy danh sách cơ sở cấp 1 hoặc tất cả cơ sở
       const rootFacilities = facilities.filter(
-        (f) => !f.parentId || f.parentId === "00000000-0000-0000-0000-000000000000",
+        (f) =>
+          !f.parentId || f.parentId === "00000000-0000-0000-0000-000000000000",
       );
       const displayFacilities =
         rootFacilities.length > 0 ? rootFacilities : facilities;
 
       // Đếm số cấp con của từng cơ sở
       const items: FacilityReportItem[] = displayFacilities.map((f) => {
-        const childrenCount = facilities.filter((c) => c.parentId === f.id).length;
+        const childrenCount = facilities.filter(
+          (c) => c.parentId === f.id,
+        ).length;
         return {
           id: f.id,
           facilityName: f.facilityName,
@@ -105,7 +136,9 @@ export const reportApi = {
       // Thống kê thiết bị theo nhà cung cấp cho từng cơ sở (số liệu thực tế)
       const providerStats: FacilityProviderStatistic[] = displayFacilities.map(
         (f) => {
-          const facDevices = filteredDevices.filter((d) => d.facilityId === f.id);
+          const facDevices = filteredDevices.filter(
+            (d) => d.facilityId === f.id,
+          );
 
           let viettel = 0;
           let mobifone = 0;
@@ -137,7 +170,9 @@ export const reportApi = {
       const circleStats: FacilityCircleStatistic[] = displayFacilities.map(
         (f, idx) => {
           const colorPair = CHART_COLORS[idx % CHART_COLORS.length];
-          const facDevices = filteredDevices.filter((d) => d.facilityId === f.id);
+          const facDevices = filteredDevices.filter(
+            (d) => d.facilityId === f.id,
+          );
 
           return {
             id: f.id,
@@ -175,10 +210,13 @@ export const reportApi = {
     circleStats: BroadcastCircleStatistic[];
   }> => {
     try {
-      const orgId = params?.organizationId || "94edb2c4-12d3-4ac2-b637-a39a82e0f589";
+      const orgId =
+        params?.organizationId || "94edb2c4-12d3-4ac2-b637-a39a82e0f589";
       const [facilitiesRes, broadcastsRes, devices] = await Promise.all([
         facilityApi.getByOrganization(orgId),
-        broadcastApi.getList({ pageIndex: 1, pageSize: 500, organizationId: orgId }).catch(() => ({ items: [] })),
+        broadcastApi
+          .getList({ pageIndex: 1, pageSize: 500, organizationId: orgId })
+          .catch(() => ({ items: [] })),
         deviceApi.getAll({ organizationId: orgId }).catch(() => []),
       ]);
 
@@ -202,7 +240,9 @@ export const reportApi = {
       }
       if (params?.time) {
         filteredBroadcasts = filteredBroadcasts.filter((b) =>
-          b.createdAt ? dayjs(b.createdAt).format("HH") === params.time!.format("HH") : false,
+          b.createdAt
+            ? dayjs(b.createdAt).format("HH") === params.time!.format("HH")
+            : false,
         );
       }
 
@@ -212,7 +252,9 @@ export const reportApi = {
         const facDevices = (devices || []).filter((d) => d.facilityId === f.id);
         const count = facDevices.length;
         const otherDevices = facDevices.filter(
-          (d) => (d.vendorName || "").toLowerCase().includes("khác") || !d.vendorName,
+          (d) =>
+            (d.vendorName || "").toLowerCase().includes("khác") ||
+            !d.vendorName,
         );
         return {
           id: f.id,
@@ -223,7 +265,9 @@ export const reportApi = {
       });
 
       const stats: BroadcastStatistic[] = displayFacilities.map((f) => {
-        const facBroadcasts = filteredBroadcasts.filter((b) => b.facilityId === f.id);
+        const facBroadcasts = filteredBroadcasts.filter(
+          (b) => b.facilityId === f.id,
+        );
         let playing = 0;
         let cancelled = 0;
         let completed = 0;
@@ -254,7 +298,9 @@ export const reportApi = {
       const circleStats: BroadcastCircleStatistic[] = displayFacilities.map(
         (f, idx) => {
           const colorPair = CHART_COLORS[idx % CHART_COLORS.length];
-          const facBroadcasts = filteredBroadcasts.filter((b) => b.facilityId === f.id);
+          const facBroadcasts = filteredBroadcasts.filter(
+            (b) => b.facilityId === f.id,
+          );
 
           return {
             id: f.id,
@@ -292,11 +338,14 @@ export const reportApi = {
     circleStats: DeviceCircleStatistic[];
   }> => {
     try {
-      const orgId = params?.organizationId || "94edb2c4-12d3-4ac2-b637-a39a82e0f589";
+      const orgId =
+        params?.organizationId || "94edb2c4-12d3-4ac2-b637-a39a82e0f589";
       const [facilitiesRes, devices, broadcastsRes] = await Promise.all([
         facilityApi.getByOrganization(orgId),
         deviceApi.getAll({ organizationId: orgId }).catch(() => []),
-        broadcastApi.getList({ pageIndex: 1, pageSize: 500, organizationId: orgId }).catch(() => ({ items: [] })),
+        broadcastApi
+          .getList({ pageIndex: 1, pageSize: 500, organizationId: orgId })
+          .catch(() => ({ items: [] })),
       ]);
 
       const facilities = facilitiesRes.data || [];
@@ -316,7 +365,9 @@ export const reportApi = {
       }
       if (params?.time) {
         filteredDevices = filteredDevices.filter((d) =>
-          d.createdAt ? dayjs(d.createdAt).format("HH") === params.time!.format("HH") : true,
+          d.createdAt
+            ? dayjs(d.createdAt).format("HH") === params.time!.format("HH")
+            : true,
         );
       }
 
@@ -328,7 +379,9 @@ export const reportApi = {
       }
       if (params?.time) {
         filteredBroadcasts = filteredBroadcasts.filter((b) =>
-          b.createdAt ? dayjs(b.createdAt).format("HH") === params.time!.format("HH") : false,
+          b.createdAt
+            ? dayjs(b.createdAt).format("HH") === params.time!.format("HH")
+            : false,
         );
       }
 
@@ -338,7 +391,9 @@ export const reportApi = {
         const facDevices = filteredDevices.filter((d) => d.facilityId === f.id);
         const count = facDevices.length;
         const otherDevices = facDevices.filter(
-          (d) => (d.vendorName || "").toLowerCase().includes("khác") || !d.vendorName,
+          (d) =>
+            (d.vendorName || "").toLowerCase().includes("khác") ||
+            !d.vendorName,
         );
         return {
           id: f.id,
@@ -349,7 +404,9 @@ export const reportApi = {
       });
 
       const stats: DeviceBroadcastStatistic[] = displayFacilities.map((f) => {
-        const facBroadcasts = filteredBroadcasts.filter((b) => b.facilityId === f.id);
+        const facBroadcasts = filteredBroadcasts.filter(
+          (b) => b.facilityId === f.id,
+        );
         let playing = 0;
         let cancelled = 0;
         let completed = 0;
@@ -357,9 +414,12 @@ export const reportApi = {
 
         facBroadcasts.forEach((b) => {
           const status = (b.status || "").toLowerCase();
-          if (status.includes("đang phát") || status.includes("playing")) playing += 1;
-          else if (status.includes("hủy") || status.includes("cancelled")) cancelled += 1;
-          else if (status.includes("xong") || status.includes("completed")) completed += 1;
+          if (status.includes("đang phát") || status.includes("playing"))
+            playing += 1;
+          else if (status.includes("hủy") || status.includes("cancelled"))
+            cancelled += 1;
+          else if (status.includes("xong") || status.includes("completed"))
+            completed += 1;
           else unscheduled += 1;
         });
 
@@ -375,7 +435,9 @@ export const reportApi = {
       const circleStats: DeviceCircleStatistic[] = displayFacilities.map(
         (f, idx) => {
           const colorPair = CHART_COLORS[idx % CHART_COLORS.length];
-          const facDevices = filteredDevices.filter((d) => d.facilityId === f.id);
+          const facDevices = filteredDevices.filter(
+            (d) => d.facilityId === f.id,
+          );
 
           return {
             id: f.id,
@@ -413,11 +475,14 @@ export const reportApi = {
     circleStats: SourceCircleStatistic[];
   }> => {
     try {
-      const orgId = params?.organizationId || "94edb2c4-12d3-4ac2-b637-a39a82e0f589";
+      const orgId =
+        params?.organizationId || "94edb2c4-12d3-4ac2-b637-a39a82e0f589";
       const [facilitiesRes, mediaList, broadcastsRes] = await Promise.all([
         facilityApi.getByOrganization(orgId),
         mediaApi.getAll().catch(() => []),
-        broadcastApi.getList({ pageIndex: 1, pageSize: 500, organizationId: orgId }).catch(() => ({ items: [] })),
+        broadcastApi
+          .getList({ pageIndex: 1, pageSize: 500, organizationId: orgId })
+          .catch(() => ({ items: [] })),
       ]);
 
       const facilities = facilitiesRes.data || [];
@@ -437,7 +502,9 @@ export const reportApi = {
       }
       if (params?.time) {
         filteredMedia = filteredMedia.filter((m) =>
-          m.createdAt ? dayjs(m.createdAt).format("HH") === params.time!.format("HH") : false,
+          m.createdAt
+            ? dayjs(m.createdAt).format("HH") === params.time!.format("HH")
+            : false,
         );
       }
 
@@ -449,7 +516,9 @@ export const reportApi = {
       }
       if (params?.time) {
         filteredBroadcasts = filteredBroadcasts.filter((b) =>
-          b.createdAt ? dayjs(b.createdAt).format("HH") === params.time!.format("HH") : false,
+          b.createdAt
+            ? dayjs(b.createdAt).format("HH") === params.time!.format("HH")
+            : false,
         );
       }
 
@@ -466,7 +535,9 @@ export const reportApi = {
       });
 
       const stats: SourceBroadcastStatistic[] = displayFacilities.map((f) => {
-        const facBroadcasts = filteredBroadcasts.filter((b) => b.facilityId === f.id);
+        const facBroadcasts = filteredBroadcasts.filter(
+          (b) => b.facilityId === f.id,
+        );
         let playing = 0;
         let cancelled = 0;
         let completed = 0;
@@ -474,9 +545,12 @@ export const reportApi = {
 
         facBroadcasts.forEach((b) => {
           const status = (b.status || "").toLowerCase();
-          if (status.includes("đang phát") || status.includes("playing")) playing += 1;
-          else if (status.includes("hủy") || status.includes("cancelled")) cancelled += 1;
-          else if (status.includes("xong") || status.includes("completed")) completed += 1;
+          if (status.includes("đang phát") || status.includes("playing"))
+            playing += 1;
+          else if (status.includes("hủy") || status.includes("cancelled"))
+            cancelled += 1;
+          else if (status.includes("xong") || status.includes("completed"))
+            completed += 1;
           else unscheduled += 1;
         });
 
