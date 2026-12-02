@@ -3,11 +3,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-
   width: 100%;
   min-height: 76px;
   padding: 12px;
-
   border-top: 1px solid rgba(255, 255, 255, 0.65);
   box-sizing: border-box;
   color: #ffffff;
@@ -19,6 +17,23 @@
   gap: 10px;
   min-width: 0;
   flex: 1;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.system-sidebar-user:disabled {
+  cursor: not-allowed;
+}
+
+.system-sidebar-user:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 4px;
+  border-radius: 6px;
 }
 
 .system-sidebar-avatar {
@@ -59,15 +74,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-
   width: 32px;
   height: 32px;
   flex-shrink: 0;
-
   padding: 0;
   border: none;
   border-radius: 50%;
-
   background: rgba(255, 255, 255, 0.2);
   color: #ffffff;
   cursor: pointer;
@@ -82,7 +94,6 @@
   cursor: not-allowed;
 }
 
-/* Sidebar thu gọn */
 .system-sidebar-footer--collapsed {
   flex-direction: column;
   justify-content: center;
@@ -97,4 +108,33 @@
 .system-sidebar-footer--collapsed .system-sidebar-avatar {
   width: 38px;
   height: 38px;
+}
+
+.system-sidebar-account-menu.ant-dropdown-menu {
+  min-width: 230px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
+}
+
+.system-sidebar-account-menu.ant-dropdown-menu .ant-dropdown-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  color: #344054;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.system-sidebar-account-menu.ant-dropdown-menu .ant-dropdown-menu-item-icon {
+  color: #f26d21;
+}
+
+.system-sidebar-account-menu.ant-dropdown-menu .ant-dropdown-menu-item:hover {
+  background: #fff1e8;
+  color: #f26d21;
 }

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { message } from "antd";
-import { LogOut } from "lucide-react";
+import { Dropdown, message } from "antd";
+import type { MenuProps } from "antd";
+import { LogOut, UserRound, UserCog } from "lucide-react";
 
 import { ROUTES } from "../../constants/route.constants";
 import { authApi } from "../../api/authApi";
-import type { AuthUser } from "../../api/authApi";
 import { authStorage } from "../../utils/authStorage";
+import { useAuth } from "../../contexts/AuthContext";
 import avatarImage from "../../assets/images/avatar.png";
 
 import "./SystemUserSidebarFooter.css";
@@ -18,49 +19,19 @@ interface SystemUserSidebarFooterProps {
 function SystemUserSidebarFooter({ collapsed }: SystemUserSidebarFooterProps) {
   const navigate = useNavigate();
 
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, loading } = useAuth();
+
+  const [accountOpen, setAccountOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
   const loggingOutRef = useRef(false);
-
-  // Lấy thông tin tài khoản từ Backend
-  useEffect(() => {
-    let active = true;
-
-    const fetchUser = async () => {
-      try {
-        const userData = await authApi.getMe();
-
-        if (active) {
-          setUser(userData);
-        }
-      } catch (error) {
-        console.error("Không thể lấy thông tin tài khoản:", error);
-
-        if (active) {
-          message.error("Không thể tải thông tin tài khoản.");
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    };
-
-    void fetchUser();
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Đăng xuất
 
   const handleLogout = async () => {
     if (loggingOutRef.current) return;
 
     loggingOutRef.current = true;
     setLoggingOut(true);
+    setAccountOpen(false);
 
     try {
       const revoked = await authApi.logoutCurrentSession();
@@ -85,8 +56,6 @@ function SystemUserSidebarFooter({ collapsed }: SystemUserSidebarFooterProps) {
       setLoggingOut(false);
 
       if (!authStorage.isAuthenticated()) {
-        setUser(null);
-
         navigate(ROUTES.LOGIN, {
           replace: true,
         });
@@ -94,11 +63,42 @@ function SystemUserSidebarFooter({ collapsed }: SystemUserSidebarFooterProps) {
     }
   };
 
+  const handleAccountClick: MenuProps["onClick"] = ({ key }) => {
+    setAccountOpen(false);
+
+    switch (key) {
+      case "profile":
+        navigate(ROUTES.PROFILE);
+        break;
+
+      case "account":
+        navigate("/account");
+        break;
+
+      default:
+        break;
+    }
+  };
+
+  const accountMenuItems: MenuProps["items"] = [
+    {
+      key: "profile",
+      icon: <UserRound size={20} strokeWidth={2} />,
+      label: "Thông tin cơ bản",
+    },
+    {
+      key: "account",
+      icon: <UserCog size={20} strokeWidth={2} />,
+      label: "Tài khoản và cài đặt",
+    },
+  ];
+
   const displayName = loading
     ? "Đang tải..."
     : user?.fullName || user?.username || "Người dùng";
 
-  const displayLocation = user?.facilityName || user?.organizationName || "";
+  const displayLocation =
+    user?.facilityName || user?.organizationName || "Hệ thống";
 
   const displayRole = user?.role || "";
 
@@ -107,29 +107,47 @@ function SystemUserSidebarFooter({ collapsed }: SystemUserSidebarFooterProps) {
       className={`system-sidebar-footer ${
         collapsed ? "system-sidebar-footer--collapsed" : ""
       }`}>
-      <div className="system-sidebar-user">
-        <img
-          src={avatarImage}
-          alt="Ảnh đại diện"
-          className="system-sidebar-avatar"
-        />
+      <Dropdown
+        trigger={["click"]}
+        placement="topLeft"
+        open={accountOpen}
+        onOpenChange={setAccountOpen}
+        disabled={loading || !user || loggingOut}
+        menu={{
+          items: accountMenuItems,
+          onClick: handleAccountClick,
+          className: "system-sidebar-account-menu",
+        }}>
+        <button
+          type="button"
+          className="system-sidebar-user"
+          disabled={loading || !user || loggingOut}
+          aria-label="Tài khoản"
+          aria-haspopup="menu"
+          aria-expanded={accountOpen}>
+          <img
+            src={avatarImage}
+            alt="Ảnh đại diện"
+            className="system-sidebar-avatar"
+          />
 
-        {!collapsed && (
-          <div className="system-sidebar-user-info">
-            <span className="system-sidebar-user-name">{displayName}</span>
+          {!collapsed && (
+            <div className="system-sidebar-user-info">
+              <span className="system-sidebar-user-name">{displayName}</span>
 
-            {displayLocation && (
-              <span className="system-sidebar-user-location">
-                {displayLocation}
-              </span>
-            )}
+              {displayLocation && (
+                <span className="system-sidebar-user-location">
+                  {displayLocation}
+                </span>
+              )}
 
-            {displayRole && (
-              <span className="system-sidebar-user-role">{displayRole}</span>
-            )}
-          </div>
-        )}
-      </div>
+              {displayRole && (
+                <span className="system-sidebar-user-role">{displayRole}</span>
+              )}
+            </div>
+          )}
+        </button>
+      </Dropdown>
 
       <button
         type="button"

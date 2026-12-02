@@ -10,6 +10,7 @@ export interface SubscriptionItem {
   status: string;
   customStorageGB?: number | null;
   customMaxDevices?: number | null;
+  autoRenew: boolean;
   customDurationMonths?: number | null;
   customPrice?: number | null;
   customPackageName?: string | null;
@@ -32,6 +33,12 @@ export interface PackageItem {
 export interface OrganizationQuota {
   maxDevices: number | null;
   maxStorageGB: number;
+}
+export interface CurrentSubscription {
+  subscription: SubscriptionItem;
+  packageName: string | null;
+  storageGB: number | null;
+  durationMonths: number | null;
 }
 export const subscriptionApi = {
   // Lấy toàn bộ danh sách đăng ký thuê bao
@@ -152,6 +159,78 @@ export const subscriptionApi = {
     } catch {
       return 0;
     }
+  },
+  // Lấy gói cước hiện tại của tổ chức
+  getCurrentSubscription: async (
+    organizationId: string,
+  ): Promise<CurrentSubscription | null> => {
+    if (!organizationId) return null;
+
+    const response =
+      await axiosInstance.get<ApiResponse<SubscriptionItem[]>>(
+        "/Subscriptions",
+      );
+
+    if (!response.data.success || !Array.isArray(response.data.data)) {
+      throw new Error(
+        response.data.message || "Không thể tải thông tin gói cước.",
+      );
+    }
+
+    const now = Date.now();
+
+    const subscription = response.data.data
+      .filter((item) => {
+        const startDate = new Date(item.startDate).getTime();
+        const endDate = new Date(item.endDate).getTime();
+        const status = item.status.trim().toLowerCase();
+
+        return (
+          item.organizationId === organizationId &&
+          ["còn hạn", "hoạt động", "đang hoạt động", "active"].includes(
+            status,
+          ) &&
+          startDate <= now &&
+          endDate > now
+        );
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.startDate).getTime() - new Date(a.startDate).getTime(),
+      )[0];
+
+    if (!subscription) return null;
+
+    let packageInfo: PackageItem | null = null;
+
+    if (subscription.packageId) {
+      const packageResponse = await axiosInstance.get<ApiResponse<PackageItem>>(
+        `/Packages/${encodeURIComponent(subscription.packageId)}`,
+      );
+
+      if (!packageResponse.data.success || !packageResponse.data.data) {
+        throw new Error(
+          packageResponse.data.message || "Không thể tải chi tiết gói cước.",
+        );
+      }
+
+      packageInfo = packageResponse.data.data;
+    }
+
+    return {
+      subscription,
+
+      packageName:
+        subscription.customPackageName ?? packageInfo?.packageName ?? null,
+
+      storageGB:
+        subscription.customStorageGB ?? packageInfo?.maxStorageGB ?? null,
+
+      durationMonths:
+        subscription.customDurationMonths ??
+        packageInfo?.durationMonths ??
+        null,
+    };
   },
 };
 

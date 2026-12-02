@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Dropdown, message } from "antd";
 import type { MenuProps } from "antd";
 import { DownOutlined, UpOutlined } from "@ant-design/icons";
-import { LogOut, Settings } from "lucide-react";
+import { LogOut, Settings, UserCog } from "lucide-react";
 
 import { ROUTES } from "../../../constants/route.constants";
 import { authApi } from "../../../api/authApi";
-import type { AuthUser } from "../../../api/authApi";
 import { authStorage } from "../../../utils/authStorage";
+import { useAuth } from "../../../contexts/AuthContext";
 import avatarImage from "../../../assets/images/avatar.png";
 
 import "./AppAccount.css";
@@ -20,45 +20,13 @@ interface AppAccountProps {
 function AppAccount({ showDetails = false }: AppAccountProps) {
   const navigate = useNavigate();
 
+  const { user, loading, isSystemUser } = useAuth();
+
   const [accountOpen, setAccountOpen] = useState(false);
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const loggingOutRef = useRef(false);
 
-  // Lấy thông tin tài khoản từ Backend
-  useEffect(() => {
-    let active = true;
-
-    const fetchUser = async () => {
-      try {
-        const userData = await authApi.getMe();
-
-        if (active) {
-          setUser(userData);
-        }
-      } catch (error) {
-        console.error("Không thể lấy thông tin tài khoản:", error);
-
-        if (active) {
-          message.error("Không thể tải thông tin tài khoản.");
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchUser();
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
   // Đăng xuất
-
   const handleLogout = async () => {
     if (loggingOutRef.current) return;
 
@@ -88,7 +56,6 @@ function AppAccount({ showDetails = false }: AppAccountProps) {
       setLoggingOut(false);
 
       if (!authStorage.isAuthenticated()) {
-        setUser(null);
         setAccountOpen(false);
 
         navigate(ROUTES.LOGIN, {
@@ -107,6 +74,10 @@ function AppAccount({ showDetails = false }: AppAccountProps) {
         navigate(ROUTES.PROFILE);
         break;
 
+      case "account":
+        navigate("/account");
+        break;
+
       case "management":
         if (!user) break;
 
@@ -122,18 +93,25 @@ function AppAccount({ showDetails = false }: AppAccountProps) {
     }
   };
 
-  // Hiển thị thông tin từ API
+  // Hiển thị thông tin từ AuthContext
   const displayName = loading
     ? "Đang tải..."
     : user?.fullName || user?.username || "Người dùng";
 
-  const displayLocation = user?.facilityName || user?.organizationName || "";
+  const displayUsername = loading
+    ? "Đang tải..."
+    : user?.username || displayName;
+
+  const displayLocation = isSystemUser
+    ? "Hệ thống"
+    : user?.facilityName || user?.organizationName || "";
 
   const displayRole = user?.role || "";
 
   const accountMenuItems: MenuProps["items"] = [
     {
       key: "profile",
+      disabled: loading || !user || loggingOut,
       label: (
         <div className="account-profile">
           <img
@@ -159,7 +137,16 @@ function AppAccount({ showDetails = false }: AppAccountProps) {
     {
       type: "divider",
     },
-
+    {
+      key: "account",
+      disabled: loading || !user || loggingOut,
+      icon: (
+        <span className="account-menu-icon-box">
+          <UserCog size={20} strokeWidth={2} />
+        </span>
+      ),
+      label: <span className="account-menu-label">Tài khoản và cài đặt</span>,
+    },
     {
       key: "management",
       disabled: loading || !user || loggingOut,
@@ -214,15 +201,11 @@ function AppAccount({ showDetails = false }: AppAccountProps) {
 
         {showDetails && (
           <div className="header-account-text">
-            <span className="header-account-name">
-              {user?.username ? "Chinh.Nguyen" : displayName}
-            </span>
-            <span className="header-account-meta">
-              {displayLocation || "Tp. Hồ Chí Minh"}
-            </span>
-            <span className="header-account-role-label">
-              {displayRole || "Admin"}
-            </span>
+            <span className="header-account-name">{displayUsername}</span>
+
+            <span className="header-account-meta">{displayLocation}</span>
+
+            <span className="header-account-role-label">{displayRole}</span>
           </div>
         )}
       </button>

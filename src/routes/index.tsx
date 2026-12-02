@@ -78,7 +78,9 @@ import PackagesPage from "../pages/system-user/packages/PackagesPage";
 import PackageCreatePage from "../pages/system-user/packages/PackageCreatePage/PackageCreatePage";
 import PackageDetail from "../pages/system-user/packages/PackageDetail/PackageDetail";
 import DashboardBroadcastsPage from "../pages/dashboard/details/DashboardBroadcastsPage";
+import LoginActivityPage from "../pages/account/login-activity/LoginActivityPage";
 
+import LoginActivityDetailPage from "../pages/account/login-activity/LoginActivityDetailPage";
 function DashboardRoute() {
   const { isSystemUser } = useAuth();
 
@@ -168,6 +170,14 @@ export const routes: RouteObject[] = [
           {
             path: "two-factor/recovery-codes",
             element: <RecoveryCodesPage />,
+          },
+          {
+            path: "login-activity",
+            element: <LoginActivityPage />,
+          },
+          {
+            path: "login-activity/current",
+            element: <LoginActivityDetailPage />,
           },
         ],
       },
