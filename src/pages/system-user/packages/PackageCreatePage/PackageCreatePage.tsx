@@ -9,6 +9,7 @@ import AppButton from "../../../../components/common/AppButton";
 import AppInput from "../../../../components/common/AppInput";
 import AppSelect from "../../../../components/common/AppSelect";
 import AppDatePicker from "../../../../components/common/AppDatePicker";
+import { SYSTEM_ROUTES } from "../../../../constants/route.constants";
 
 import "./PackageCreatePage.css";
 
@@ -76,7 +77,7 @@ function PackageCreatePage() {
   };
 
   const handleCancel = () => {
-    navigate("/system/packages");
+    navigate(SYSTEM_ROUTES.PACKAGES);
   };
 
   const handleSave = (event: FormEvent<HTMLFormElement>) => {

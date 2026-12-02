@@ -36,6 +36,7 @@ import ReportsPage from "../pages/reports/ReportsPage";
 import FacilityTemplateFormPage from "../pages/facilities/FacilityTemplates/FacilityTemplateFormPage";
 
 import SourceMediaPage, { SourceMediaDetailPage } from "../pages/sources/media";
+import { useAuth } from "../contexts/AuthContext";
 
 import {
   SourceTemplatesPage,
@@ -78,6 +79,29 @@ import PackageCreatePage from "../pages/system-user/packages/PackageCreatePage/P
 import PackageDetail from "../pages/system-user/packages/PackageDetail/PackageDetail";
 import DashboardBroadcastsPage from "../pages/dashboard/details/DashboardBroadcastsPage";
 
+function DashboardRoute() {
+  const { isSystemUser } = useAuth();
+
+  return isSystemUser ? <DashboardSystemUser /> : <DashboardPage />;
+}
+
+function ReportsRoute() {
+  const { isSystemUser } = useAuth();
+
+  return isSystemUser ? <ComingSoonPage title="Báo cáo" /> : <ReportsPage />;
+}
+
+function SettingsRoute() {
+  const { isSystemUser } = useAuth();
+
+  return (
+    <Navigate
+      to={isSystemUser ? ROUTES.SETTINGS_CATEGORIES : ROUTES.SETTINGS_SYSTEM}
+      replace
+    />
+  );
+}
+
 export const routes: RouteObject[] = [
   // Auth
   {
@@ -91,7 +115,6 @@ export const routes: RouteObject[] = [
         path: ROUTES.VERIFY_2FA,
         element: <TwoFactorPage />,
       },
-
       {
         path: ROUTES.FORGOT_PASSWORD,
         element: <ForgotPasswordPage />,
@@ -125,6 +148,7 @@ export const routes: RouteObject[] = [
         ],
       },
 
+      // Account
       {
         path: "/account",
         element: <AccountLayout />,
@@ -157,167 +181,212 @@ export const routes: RouteObject[] = [
             element: <Navigate to={ROUTES.DASHBOARD} replace />,
           },
 
-          // API Test
-          {
-            path: "api-test",
-            element: <OrganizationApiDemo />,
-          },
-
-          // Dashboard
+          // Dashboard dùng chung
           {
             path: ROUTES.DASHBOARD,
-            element: <DashboardPage />,
-          },
-          {
-            path: ROUTES.DASHBOARD_FACILITIES,
-            element: <DashboardFacilitiesPage />,
-          },
-          {
-            path: ROUTES.DASHBOARD_DEVICES,
-            element: <DashboardDevicesPage />,
-          },
-          {
-            path: ROUTES.DASHBOARD_BROADCASTS,
-            element: <DashboardBroadcastsPage />,
-          },
-          // Facilities
-          {
-            path: ROUTES.FACILITIES,
-            element: <FacilitiesPage />,
-          },
-          {
-            path: "facilities/:facilityId/media/:mediaId",
-            element: <FacilityMediaDetail />,
+            element: <DashboardRoute />,
           },
 
+          // ===========================
+          // END USER
+          // ===========================
           {
-            path: "facilities/:facilityId/playlists/:playlistId",
-            element: <FacilityPlaylistDetail />,
-          },
-          {
-            path: "facilities/:facilityId/templates/create",
-            element: <FacilityTemplateFormPage mode="create" />,
-          },
-          {
-            path: "facilities/:facilityId/templates/:templateId/edit",
-            element: <FacilityTemplateFormPage mode="edit" />,
-          },
-          {
-            path: "facilities/:facilityId/templates/:templateId",
-            element: <FacilityTemplateFormPage mode="view" />,
-          },
-
-          // Sources
-          {
-            path: ROUTES.SOURCES,
-            element: <Navigate to={ROUTES.SOURCE_MEDIA} replace />,
-          },
-          {
-            path: ROUTES.SOURCE_MEDIA,
-            element: <SourceMediaPage />,
-          },
-          {
-            path: `${ROUTES.SOURCE_MEDIA}/:id`,
-            element: <SourceMediaDetailPage />,
-          },
-          {
-            path: ROUTES.SOURCE_SHARED,
-            element: <SourceSharedPage />,
-          },
-
-          // Source Playlists
-          {
-            path: ROUTES.SOURCE_PLAYLISTS,
-            element: <SourcePlaylistsPage />,
-          },
-          {
-            path: "sources/playlists/:playlistId",
-            element: <SourcePlaylistDetail />,
-          },
-
-          {
-            path: ROUTES.SOURCE_TEMPLATES,
-            element: <SourceTemplatesPage />,
-          },
-          {
-            path: "sources/templates/create",
-            element: <SourceTemplateFormPage mode="create" />,
-          },
-          {
-            path: "sources/templates/:templateId/edit",
-            element: <SourceTemplateFormPage mode="edit" />,
-          },
-          {
-            path: "sources/templates/:templateId",
-            element: <SourceTemplateFormPage mode="view" />,
-          },
-
-          // Devices - Xem danh sách và chi tiết
-          {
-            element: <PermissionRoute permission="DEVICE_VIEW" />,
+            element: <ProtectedRoute userType="end-user" />,
             children: [
+              // Dashboard
               {
-                path: ROUTES.DEVICES,
-                element: <DevicesPage />,
+                path: ROUTES.DASHBOARD_FACILITIES,
+                element: <DashboardFacilitiesPage />,
               },
               {
-                path: "devices/:id",
-                element: <DeviceDetailPage />,
+                path: ROUTES.DASHBOARD_DEVICES,
+                element: <DashboardDevicesPage />,
+              },
+              {
+                path: ROUTES.DASHBOARD_BROADCASTS,
+                element: <DashboardBroadcastsPage />,
+              },
+
+              // Facilities
+              {
+                path: ROUTES.FACILITIES,
+                element: <FacilitiesPage />,
+              },
+              {
+                path: "facilities/:facilityId/media/:mediaId",
+                element: <FacilityMediaDetail />,
+              },
+              {
+                path: "facilities/:facilityId/playlists/:playlistId",
+                element: <FacilityPlaylistDetail />,
+              },
+              {
+                path: "facilities/:facilityId/templates/create",
+                element: <FacilityTemplateFormPage mode="create" />,
+              },
+              {
+                path: "facilities/:facilityId/templates/:templateId/edit",
+                element: <FacilityTemplateFormPage mode="edit" />,
+              },
+              {
+                path: "facilities/:facilityId/templates/:templateId",
+                element: <FacilityTemplateFormPage mode="view" />,
+              },
+
+              // Sources
+              {
+                path: ROUTES.SOURCES,
+                element: <Navigate to={ROUTES.SOURCE_MEDIA} replace />,
+              },
+              {
+                path: ROUTES.SOURCE_MEDIA,
+                element: <SourceMediaPage />,
+              },
+              {
+                path: `${ROUTES.SOURCE_MEDIA}/:id`,
+                element: <SourceMediaDetailPage />,
+              },
+              {
+                path: ROUTES.SOURCE_SHARED,
+                element: <SourceSharedPage />,
+              },
+
+              // Source Playlists
+              {
+                path: ROUTES.SOURCE_PLAYLISTS,
+                element: <SourcePlaylistsPage />,
+              },
+              {
+                path: "sources/playlists/:playlistId",
+                element: <SourcePlaylistDetail />,
+              },
+
+              // Source Templates
+              {
+                path: ROUTES.SOURCE_TEMPLATES,
+                element: <SourceTemplatesPage />,
+              },
+              {
+                path: "sources/templates/create",
+                element: <SourceTemplateFormPage mode="create" />,
+              },
+              {
+                path: "sources/templates/:templateId/edit",
+                element: <SourceTemplateFormPage mode="edit" />,
+              },
+              {
+                path: "sources/templates/:templateId",
+                element: <SourceTemplateFormPage mode="view" />,
+              },
+
+              // Devices - Xem danh sách và chi tiết
+              {
+                element: <PermissionRoute permission="DEVICE_VIEW" />,
+                children: [
+                  {
+                    path: ROUTES.DEVICES,
+                    element: <DevicesPage />,
+                  },
+                  {
+                    path: "devices/:id",
+                    element: <DeviceDetailPage />,
+                  },
+                ],
+              },
+
+              // Devices - Thêm và chỉnh sửa
+              {
+                element: <PermissionRoute permission="DEVICE_MANAGE" />,
+                children: [
+                  {
+                    path: "devices/create",
+                    element: <DeviceForm mode="create" />,
+                  },
+                  {
+                    path: "devices/:id/edit",
+                    element: <DeviceForm mode="edit" />,
+                  },
+                ],
+              },
+
+              // Broadcasts
+              {
+                path: ROUTES.BROADCASTS,
+                element: <BroadcastPage />,
+              },
+              {
+                path: "/broadcasts/create",
+                element: <CreateBroadcastPage />,
+              },
+              {
+                path: "/broadcasts/:id/approve",
+                element: <BroadcastApprovalPage />,
+              },
+              {
+                path: "/broadcasts/:id",
+                element: <BroadcastDetailPage />,
+              },
+
+              // Settings riêng của End User
+              {
+                path: ROUTES.SETTINGS_SYSTEM,
+                element: <SystemSettings />,
+              },
+              {
+                path: ROUTES.SETTINGS_PERSONAL,
+                element: <PersonalSettings />,
               },
             ],
           },
 
-          // Devices - Thêm và chỉnh sửa
+          // ===========================
+          // SYSTEM USER
+          // ===========================
           {
-            element: <PermissionRoute permission="DEVICE_MANAGE" />,
+            element: <ProtectedRoute userType="system-user" />,
             children: [
+              // Organizations
               {
-                path: "devices/create",
-                element: <DeviceForm mode="create" />,
+                path: SYSTEM_ROUTES.ORGANIZATIONS,
+                element: <OrganizationsPage />,
+              },
+
+              // Notifications
+              {
+                path: SYSTEM_ROUTES.NOTIFICATIONS,
+                element: <NotificationsPage />,
+              },
+
+              // Packages
+              {
+                path: SYSTEM_ROUTES.PACKAGES,
+                element: <PackagesPage />,
               },
               {
-                path: "devices/:id/edit",
-                element: <DeviceForm mode="edit" />,
+                path: `${SYSTEM_ROUTES.PACKAGES}/create`,
+                element: <PackageCreatePage />,
+              },
+              {
+                path: `${SYSTEM_ROUTES.PACKAGES}/:id`,
+                element: <PackageDetail />,
               },
             ],
           },
 
-          // Broadcasts
-          {
-            path: ROUTES.BROADCASTS,
-            element: <BroadcastPage />,
-          },
-          {
-            path: "/broadcasts/create",
-            element: <CreateBroadcastPage />,
-          },
-          {
-            path: "/broadcasts/:id/approve",
-            element: <BroadcastApprovalPage />,
-          },
-          {
-            path: "/broadcasts/:id",
-            element: <BroadcastDetailPage />,
-          },
+          // ===========================
+          // CHỨC NĂNG DÙNG CHUNG
+          // ===========================
 
           // Reports
           {
             path: ROUTES.REPORTS,
-            element: <ReportsPage />,
+            element: <ReportsRoute />,
           },
 
           // Settings
           {
             path: ROUTES.SETTINGS,
-            element: <Navigate to={ROUTES.SETTINGS_SYSTEM} replace />,
-          },
-          {
-            path: ROUTES.SETTINGS_SYSTEM,
-            element: <SystemSettings />,
-          },
-          {
-            path: ROUTES.SETTINGS_PERSONAL,
-            element: <PersonalSettings />,
+            element: <SettingsRoute />,
           },
           {
             path: ROUTES.SETTINGS_CATEGORIES,
@@ -347,90 +416,8 @@ export const routes: RouteObject[] = [
             path: ROUTES.SETTINGS_LOGS,
             element: <UserLogsSettings />,
           },
-
           {
             path: ROUTES.SETTINGS_NEWS_MODE,
-            element: <ComingSoonPage title="Chế độ tạo bản tin" />,
-          },
-        ],
-      },
-
-      // ===========================
-      // SYSTEM USER
-      // ===========================
-      {
-        path: SYSTEM_ROUTES.ROOT,
-        element: <MainLayout variant="system-user" />,
-        children: [
-          {
-            index: true,
-            element: <Navigate to={SYSTEM_ROUTES.DASHBOARD} replace />,
-          },
-          {
-            path: SYSTEM_ROUTES.DASHBOARD,
-            element: <DashboardSystemUser />,
-          },
-          {
-            path: SYSTEM_ROUTES.ORGANIZATIONS,
-            element: <OrganizationsPage />,
-          },
-          {
-            path: SYSTEM_ROUTES.NOTIFICATIONS,
-            element: <NotificationsPage />,
-          },
-          {
-            path: SYSTEM_ROUTES.PACKAGES,
-            element: <PackagesPage />,
-          },
-          {
-            path: "/system/packages/create",
-            element: <PackageCreatePage />,
-          },
-          {
-            path: "/system/packages/:id",
-            element: <PackageDetail />,
-          },
-          {
-            path: SYSTEM_ROUTES.REPORTS,
-            element: <ComingSoonPage title="Báo cáo" />,
-          },
-
-          {
-            path: SYSTEM_ROUTES.SETTINGS,
-            element: (
-              <Navigate to={SYSTEM_ROUTES.SETTINGS_CATEGORIES} replace />
-            ),
-          },
-          {
-            path: SYSTEM_ROUTES.SETTINGS_CATEGORIES,
-            element: <CategoriesSettings />,
-          },
-          {
-            path: `${SYSTEM_ROUTES.SETTINGS_CATEGORIES}/:id`,
-            element: <CategoryDetailSettings />,
-          },
-          {
-            path: SYSTEM_ROUTES.SETTINGS_ROLES,
-            element: <RolesSettings />,
-          },
-          {
-            path: `${SYSTEM_ROUTES.SETTINGS_ROLES}/:id/edit`,
-            element: <RoleUpdateSettings />,
-          },
-          {
-            path: `${SYSTEM_ROUTES.SETTINGS_ROLES}/:id`,
-            element: <RoleDetailSettings />,
-          },
-          {
-            path: SYSTEM_ROUTES.SETTINGS_DISTRIBUTORS,
-            element: <DeviceDistributorsSettings />,
-          },
-          {
-            path: SYSTEM_ROUTES.SETTINGS_LOGS,
-            element: <UserLogsSettings />,
-          },
-          {
-            path: SYSTEM_ROUTES.SETTINGS_NEWS_MODE,
             element: <ComingSoonPage title="Chế độ tạo bản tin" />,
           },
         ],

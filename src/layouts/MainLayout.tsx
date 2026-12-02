@@ -12,6 +12,7 @@ import WelcomeModal from "../components/common/WelcomeModal";
 import { endUserMenu, systemUserMenu } from "../config/menu";
 
 import type { UserType } from "../config/menu";
+import { useAuth } from "../contexts/AuthContext";
 
 import {
   ActionPanelProvider,
@@ -87,9 +88,13 @@ function MainLayoutContent({
   );
 }
 
-function MainLayout({ variant = "end-user", sidebarFooter }: MainLayoutProps) {
+function MainLayout({ sidebarFooter }: MainLayoutProps) {
+  const { isSystemUser } = useAuth();
+
+  const variant: UserType = isSystemUser ? "system-user" : "end-user";
+
   return (
-    <ActionPanelProvider>
+    <ActionPanelProvider key={variant}>
       <MainLayoutContent variant={variant} sidebarFooter={sidebarFooter} />
     </ActionPanelProvider>
   );

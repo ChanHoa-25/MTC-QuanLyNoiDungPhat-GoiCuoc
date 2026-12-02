@@ -3,8 +3,8 @@ import type { Key } from "react";
 import type { ColumnsType } from "antd/es/table";
 import { message } from "antd";
 import { Info, Plus, SquarePen, Trash2 } from "lucide-react";
-import { useLocation, useNavigate } from "react-router-dom";
-import { ROUTES, SYSTEM_ROUTES } from "../../../constants/route.constants";
+import { useNavigate } from "react-router-dom";
+import { ROUTES } from "../../../constants/route.constants";
 
 import AppTabs from "../../../components/common/AppTabs";
 import AppSearch from "../../../components/common/AppSearch";
@@ -32,13 +32,7 @@ const roleTabs = [
 function RolesSettings() {
   const { setActions } = useActionPanel();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-
-  const isSystemUser = pathname.startsWith(`${SYSTEM_ROUTES.ROOT}/`);
-
-  const rolesBasePath = isSystemUser
-    ? SYSTEM_ROUTES.SETTINGS_ROLES
-    : ROUTES.SETTINGS_ROLES;
+  const rolesBasePath = ROUTES.SETTINGS_ROLES;
 
   const [activeTab, setActiveTab] = useState<RoleTab>("roles");
 

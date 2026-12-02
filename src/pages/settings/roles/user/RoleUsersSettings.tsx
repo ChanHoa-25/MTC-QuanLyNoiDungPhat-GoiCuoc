@@ -3,7 +3,7 @@ import type { Key } from "react";
 import type { ColumnsType } from "antd/es/table";
 import { message } from "antd";
 import { Plus, SquarePen, Trash2 } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { useAuth } from "../../../../contexts/AuthContext";
 
 import AppSelect from "../../../../components/common/AppSelect";
 import AppSearch from "../../../../components/common/AppSearch";
@@ -43,12 +43,13 @@ const getAssignedStatus = (user: SystemRoleUser): boolean => {
   if (typeof user.isAssigned === "boolean") {
     return user.isAssigned;
   }
-  return Boolean(user.role && user.role.trim() && user.role !== "Chưa phân quyền");
+  return Boolean(
+    user.role && user.role.trim() && user.role !== "Chưa phân quyền",
+  );
 };
 
 function RoleUsersSettings() {
-  const { pathname } = useLocation();
-  const isSystemUser = pathname.startsWith("/system/");
+  const { isSystemUser } = useAuth();
 
   const { setActions } = useActionPanel();
 
@@ -271,7 +272,9 @@ function RoleUsersSettings() {
       fetchData();
     } catch (err: unknown) {
       const msg =
-        err instanceof Error ? err.message : "Thao tác khóa người dùng thất bại";
+        err instanceof Error
+          ? err.message
+          : "Thao tác khóa người dùng thất bại";
       message.error(msg);
     }
   };

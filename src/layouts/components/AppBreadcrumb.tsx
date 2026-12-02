@@ -13,7 +13,10 @@ import {
 } from "lucide-react";
 
 import { ROUTES, SYSTEM_ROUTES } from "../../constants/route.constants";
+
 import { useFacilityContext } from "../../contexts/FacilityContext";
+import { useAuth } from "../../contexts/AuthContext";
+
 import { getBroadcastBreadcrumbs } from "../../config/breadcrumbs/broadcastBreadcrumb";
 import { getDashboardBreadcrumbs } from "../../config/breadcrumbs/dashboardBreadcrumb";
 import { getFacilityBreadcrumbs } from "../../config/breadcrumbs/facilityBreadcrumb";
@@ -107,6 +110,11 @@ const breadcrumbs: Record<string, BreadcrumbConfig> = {
 };
 
 const systemBreadcrumbs: Record<string, BreadcrumbConfig> = {
+  [SYSTEM_ROUTES.DASHBOARD]: {
+    label: "Tổng quan",
+    icon: <Command className="breadcrumb-icon" />,
+  },
+
   [SYSTEM_ROUTES.ORGANIZATIONS]: {
     label: "Tổ chức",
     icon: <Network className="breadcrumb-icon" />,
@@ -135,6 +143,8 @@ function AppBreadcrumb() {
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
 
+  const { isSystemUser } = useAuth();
+
   const { selectedFacilityPath } = useFacilityContext();
 
   const selectedFacility =
@@ -142,47 +152,24 @@ function AppBreadcrumb() {
 
   const segments = pathname.split("/").filter(Boolean);
 
-  // Breadcrumb dành riêng cho System User
-  if (
-    pathname === SYSTEM_ROUTES.ROOT ||
-    pathname.startsWith(`${SYSTEM_ROUTES.ROOT}/`)
-  ) {
-    const config = systemBreadcrumbs[pathname];
-
-    if (!config) {
-      return null;
-    }
-
-    return (
-      <Breadcrumb
-        className="app-breadcrumb"
-        items={[
-          {
-            title: (
-              <span className="breadcrumb-item">
-                {config.icon}
-                <span className="breadcrumb-current">{config.label}</span>
-              </span>
-            ),
-          },
-        ]}
-        separator={<RightOutlined className="breadcrumb-separator-icon" />}
-      />
-    );
-  }
-
   if (segments.length === 0) {
     return null;
   }
-  const customItems =
-    getDashboardBreadcrumbs(pathname) ??
-    getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
-    getSourceBreadcrumbs(pathname) ??
-    getBroadcastBreadcrumbs(pathname, searchParams);
+
+  // Breadcrumb riêng của các chức năng End User
+  const customItems = isSystemUser
+    ? undefined
+    : (getDashboardBreadcrumbs(pathname) ??
+      getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
+      getSourceBreadcrumbs(pathname) ??
+      getBroadcastBreadcrumbs(pathname, searchParams));
 
   const isFacilityTemplateRoute =
     segments[0] === ROUTES.FACILITIES.replace(/^\//, "") &&
     segments[2] === "templates";
+
+  const isPackageRoute =
+    isSystemUser && segments[0] === SYSTEM_ROUTES.PACKAGES.replace(/^\//, "");
 
   const items = segments.flatMap((segment, index) => {
     if (customItems) {
@@ -193,7 +180,10 @@ function AppBreadcrumb() {
 
     const isLast = index === segments.length - 1;
 
-    const config = breadcrumbs[path];
+    // Lựa chọn cấu hình Breadcrumb theo phân hệ
+    const config = isSystemUser
+      ? (systemBreadcrumbs[path] ?? breadcrumbs[path])
+      : breadcrumbs[path];
 
     const isFacilityDetail =
       index === 1 &&
@@ -224,6 +214,11 @@ function AppBreadcrumb() {
       } else if (segment === "edit") {
         label = "Cập nhật";
       }
+    }
+
+    // Breadcrumb thêm mới và chi tiết gói cước
+    if (isPackageRoute && index === 1) {
+      label = segment === "create" ? "Thêm mới" : "Thông tin chi tiết";
     }
 
     const parentPath =

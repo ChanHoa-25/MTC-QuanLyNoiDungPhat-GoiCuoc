@@ -42,18 +42,18 @@ export const ROUTES = {
 
 // Các đường dẫn dành riêng cho System User
 export const SYSTEM_ROUTES = {
-  ROOT: "/system",
+  DASHBOARD: ROUTES.DASHBOARD,
 
-  DASHBOARD: "/system/dashboard",
-  ORGANIZATIONS: "/system/organizations",
-  NOTIFICATIONS: "/system/notifications",
-  PACKAGES: "/system/packages",
-  REPORTS: "/system/reports",
+  ORGANIZATIONS: "/organizations",
+  NOTIFICATIONS: "/notifications",
+  PACKAGES: "/packages",
 
-  SETTINGS: "/system/settings",
-  SETTINGS_CATEGORIES: "/system/settings/categories",
-  SETTINGS_ROLES: "/system/settings/roles",
-  SETTINGS_DISTRIBUTORS: "/system/settings/distributors",
-  SETTINGS_LOGS: "/system/settings/logs",
-  SETTINGS_NEWS_MODE: "/system/settings/news-mode",
+  REPORTS: ROUTES.REPORTS,
+
+  SETTINGS: ROUTES.SETTINGS,
+  SETTINGS_CATEGORIES: ROUTES.SETTINGS_CATEGORIES,
+  SETTINGS_ROLES: ROUTES.SETTINGS_ROLES,
+  SETTINGS_DISTRIBUTORS: ROUTES.SETTINGS_DISTRIBUTORS,
+  SETTINGS_LOGS: ROUTES.SETTINGS_LOGS,
+  SETTINGS_NEWS_MODE: ROUTES.SETTINGS_NEWS_MODE,
 } as const;

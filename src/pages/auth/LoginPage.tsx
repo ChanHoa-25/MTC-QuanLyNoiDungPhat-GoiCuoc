@@ -1,6 +1,6 @@
 import { Checkbox, Form, message } from "antd";
 import { LockOutlined, MailOutlined } from "@ant-design/icons";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 
 import AuthForm from "../../components/auth/AuthForm";
@@ -9,7 +9,7 @@ import type { AuthField, AuthFormValues } from "../../components/auth/AuthForm";
 import { authApi } from "../../api/authApi";
 import { authStorage } from "../../utils/authStorage";
 
-import { ROUTES, SYSTEM_ROUTES } from "../../constants/route.constants";
+import { ROUTES } from "../../constants/route.constants";
 
 import "./LoginPage.css";
 
@@ -32,7 +32,6 @@ const fields: AuthField[] = [
 
 function LoginPage() {
   const navigate = useNavigate();
-  const location = useLocation();
 
   const handleLogin = async (values: AuthFormValues) => {
     const username = String(values.username ?? "").trim();
@@ -68,7 +67,6 @@ function LoginPage() {
           replace: true,
           state: {
             userId: result.user.userId,
-            from: location.state?.from,
           },
         });
 
@@ -80,53 +78,11 @@ function LoginPage() {
         return;
       }
 
-      const isSuperAdmin = result.user.isSuperAdmin === true;
-
-      const defaultPath = isSuperAdmin
-        ? SYSTEM_ROUTES.DASHBOARD
-        : ROUTES.DASHBOARD;
-
-      const from = location.state?.from;
-      const pathname = from?.pathname;
-
-      const authPaths: string[] = [
-        ROUTES.LOGIN,
-        ROUTES.VERIFY_2FA,
-        ROUTES.FORGOT_PASSWORD,
-        ROUTES.RESET_PASSWORD,
-      ];
-
-      const isValidPath =
-        typeof pathname === "string" &&
-        pathname.startsWith("/") &&
-        !pathname.startsWith("//") &&
-        !pathname.includes("\\") &&
-        !authPaths.includes(pathname);
-
-      const isSystemPath =
-        typeof pathname === "string" &&
-        (pathname === SYSTEM_ROUTES.ROOT ||
-          pathname.startsWith(`${SYSTEM_ROUTES.ROOT}/`));
-
-      const isSharedPath =
-        typeof pathname === "string" &&
-        (pathname === "/account" ||
-          pathname.startsWith("/account/") ||
-          pathname === ROUTES.PROFILE ||
-          pathname.startsWith(`${ROUTES.PROFILE}/`));
-
-      const canRedirect =
-        isValidPath && (isSharedPath || isSystemPath === isSuperAdmin);
-
-      const redirectPath = canRedirect
-        ? `${pathname}${from.search ?? ""}${from.hash ?? ""}`
-        : defaultPath;
-
       authStorage.setTokens(result.accessToken, result.refreshToken);
 
       message.success("Đăng nhập thành công!");
 
-      navigate(redirectPath, { replace: true });
+      navigate(ROUTES.DASHBOARD, { replace: true });
     } catch (error) {
       if (authStorage.getSessionVersion() !== sessionVersion) {
         return;

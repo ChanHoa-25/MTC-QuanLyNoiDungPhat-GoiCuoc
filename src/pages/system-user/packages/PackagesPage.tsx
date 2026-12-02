@@ -16,6 +16,7 @@ import AppStatusTag from "../../../components/common/AppStatusTag";
 import AppConfirmModal from "../../../components/common/AppConfirmModal";
 
 import { INITIAL_PACKAGE_GROUPS } from "./data/packages.mock";
+import { SYSTEM_ROUTES } from "../../../constants/route.constants";
 
 import type {
   PackageGroup,
@@ -212,7 +213,7 @@ function PackagesPage() {
   }, []);
 
   const handleAdd = useCallback(() => {
-    navigate("/system/packages/create");
+    navigate(`${SYSTEM_ROUTES.PACKAGES}/create`);
   }, [navigate]);
 
   const handleEdit = useCallback((row: PackageTableRow) => {
@@ -227,7 +228,7 @@ function PackagesPage() {
     (row: PackageTableRow) => {
       if (!row.isGroup) return;
 
-      navigate(`/system/packages/${row.id}`);
+      navigate(`${SYSTEM_ROUTES.PACKAGES}/${row.id}`);
     },
     [navigate],
   );

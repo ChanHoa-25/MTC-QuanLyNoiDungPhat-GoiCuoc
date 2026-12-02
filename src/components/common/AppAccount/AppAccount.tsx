@@ -5,7 +5,7 @@ import type { MenuProps } from "antd";
 import { DownOutlined, UpOutlined } from "@ant-design/icons";
 import { LogOut, Settings } from "lucide-react";
 
-import { ROUTES, SYSTEM_ROUTES } from "../../../constants/route.constants";
+import { ROUTES } from "../../../constants/route.constants";
 import { authApi } from "../../../api/authApi";
 import type { AuthUser } from "../../../api/authApi";
 import { authStorage } from "../../../utils/authStorage";
@@ -110,9 +110,7 @@ function AppAccount({ showDetails = false }: AppAccountProps) {
       case "management":
         if (!user) break;
 
-        navigate(
-          user.isSuperAdmin ? SYSTEM_ROUTES.DASHBOARD : ROUTES.DASHBOARD,
-        );
+        navigate(ROUTES.DASHBOARD);
         break;
 
       case "logout":
@@ -216,7 +214,9 @@ function AppAccount({ showDetails = false }: AppAccountProps) {
 
         {showDetails && (
           <div className="header-account-text">
-            <span className="header-account-name">{user?.username ? "Chinh.Nguyen" : displayName}</span>
+            <span className="header-account-name">
+              {user?.username ? "Chinh.Nguyen" : displayName}
+            </span>
             <span className="header-account-meta">
               {displayLocation || "Tp. Hồ Chí Minh"}
             </span>
