@@ -134,6 +134,129 @@
   margin-top: 24px;
 }
 
+.notif-modal-scroll {
+  --notif-error-color: #ff4d4f;
+}
+
+/* Nội dung thông báo lỗi */
+.notif-modal-scroll .notif-form-error-message {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+
+  color: var(--notif-error-color);
+
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+
+  overflow-wrap: break-word;
+  box-sizing: border-box;
+}
+
+/* Viền đỏ cho các trường nhập liệu */
+.notif-modal-scroll .notif-form-field--error .ant-input,
+.notif-modal-scroll .notif-form-field--error .ant-input-affix-wrapper,
+.notif-modal-scroll .notif-form-field--error .ant-select-selector,
+.notif-modal-scroll .notif-form-field--error .ant-picker,
+.notif-modal-scroll .notif-form-field--error .notif-time-input,
+.notif-modal-scroll .notif-form-field--error .notif-tag-container,
+.notif-modal-scroll .notif-form-field--error textarea {
+  border-color: var(--notif-error-color) !important;
+}
+
+/* Giữ viền đỏ khi hover */
+.notif-modal-scroll .notif-form-field--error .ant-input:hover,
+.notif-modal-scroll .notif-form-field--error .ant-input-affix-wrapper:hover,
+.notif-modal-scroll .notif-form-field--error .ant-select-selector:hover,
+.notif-modal-scroll .notif-form-field--error .ant-picker:hover,
+.notif-modal-scroll .notif-form-field--error .notif-time-input:hover,
+.notif-modal-scroll .notif-form-field--error textarea:hover {
+  border-color: var(--notif-error-color) !important;
+}
+
+/* Trạng thái focus khi trường có lỗi */
+.notif-modal-scroll .notif-form-field--error .ant-input:focus,
+.notif-modal-scroll .notif-form-field--error .ant-input-affix-wrapper-focused,
+.notif-modal-scroll
+  .notif-form-field--error
+  .ant-select-focused
+  .ant-select-selector,
+.notif-modal-scroll .notif-form-field--error .ant-picker-focused,
+.notif-modal-scroll .notif-form-field--error .notif-time-input:focus,
+.notif-modal-scroll .notif-form-field--error textarea:focus {
+  border-color: var(--notif-error-color) !important;
+  box-shadow: 0 0 0 2px rgba(255, 77, 79, 0.1) !important;
+}
+
+/* Trạng thái lỗi của checkbox */
+.notif-modal-scroll .notif-form-field--error .ant-checkbox-inner {
+  border-color: var(--notif-error-color);
+}
+
+/* ========================================
+   NOTIFICATION FORM - READ ONLY
+======================================== */
+
+.notif-modal-scroll--readonly .notif-readonly-value {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+
+  padding: 10px 12px;
+
+  background: #ffffff;
+  border: 1px solid #c2c2c2;
+  border-radius: 6px;
+
+  color: #4d4d4d;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 22px;
+
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+
+  box-sizing: border-box;
+}
+
+.notif-modal-scroll--readonly .notif-readonly-content {
+  min-height: 160px;
+  max-height: 240px;
+
+  overflow-y: auto;
+}
+
+.notif-modal-scroll--readonly .notif-required {
+  display: none;
+}
+
+.notif-modal-scroll--readonly .notif-tag {
+  cursor: default;
+}
+
+.notif-modal-scroll--readonly .ant-checkbox-wrapper-disabled {
+  cursor: default;
+}
+
+.notif-modal-scroll--readonly .ant-checkbox-wrapper-disabled > span:last-child {
+  color: #4d4d4d;
+}
+
+.notif-modal-scroll--readonly
+  .ant-checkbox-disabled.ant-checkbox-checked
+  .ant-checkbox-inner {
+  background-color: #f26d21 !important;
+  border-color: #f26d21 !important;
+}
+
+.notif-modal-scroll--readonly
+  .ant-checkbox-disabled.ant-checkbox-checked
+  .ant-checkbox-inner::after {
+  border-color: #ffffff !important;
+}
+
 @media (max-width: 576px) {
   .notif-modal-scroll {
     max-height: 60vh;

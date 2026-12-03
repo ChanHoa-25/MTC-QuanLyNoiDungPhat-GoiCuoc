@@ -22,6 +22,7 @@ import { getDashboardBreadcrumbs } from "../../config/breadcrumbs/dashboardBread
 import { getFacilityBreadcrumbs } from "../../config/breadcrumbs/facilityBreadcrumb";
 import { getSourceBreadcrumbs } from "../../config/breadcrumbs/sourceBreadcrumb";
 import { getOrganizationBreadcrumbs } from "../../config/breadcrumbs/organizationBreadcrumb";
+import { getNotificationBreadcrumbs } from "../../config/breadcrumbs/notificationBreadcrumb";
 
 import "../MainLayout.css";
 
@@ -122,7 +123,7 @@ const systemBreadcrumbs: Record<string, BreadcrumbConfig> = {
   },
 
   [SYSTEM_ROUTES.NOTIFICATIONS]: {
-    label: "Thông báo",
+    label: "Quản lý thông báo",
   },
 
   [SYSTEM_ROUTES.PACKAGES]: {
@@ -159,7 +160,8 @@ function AppBreadcrumb() {
 
   // Breadcrumb riêng theo từng phân hệ
   const customItems = isSystemUser
-    ? getOrganizationBreadcrumbs(pathname, searchParams)
+    ? (getOrganizationBreadcrumbs(pathname, searchParams) ??
+      getNotificationBreadcrumbs(pathname))
     : (getDashboardBreadcrumbs(pathname) ??
       getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
       getSourceBreadcrumbs(pathname) ??

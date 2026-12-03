@@ -1,14 +1,27 @@
+import type { NotificationDeliveryChannel } from "../../../../api/notificationApi";
+
 export interface NotificationItem {
   id: string;
   title: string;
   content: string;
-  status: 'sent' | 'unsent' | string;
+
+  status: "sent" | "unsent" | string;
   statusLabel: string;
-  receivers: string; // Chuỗi hiển thị trên bảng
-  receiverList: string[]; // Mảng chi tiết dùng trong Form
+
+  receivers: string;
+  receiverList: string[];
+
+  organizationIds?: string[];
+  deliveryChannel?: NotificationDeliveryChannel;
+
+  scheduledAt?: string | null;
+  sentAt?: string | null;
+
   sendTime: string;
   createTime: string;
   creator: string;
+
+  deliveryError?: string | null;
 }
 
 export interface NotificationFormValues {
@@ -21,4 +34,4 @@ export interface NotificationFormValues {
   emailNotif: boolean;
 }
 
-export type ConfirmModalType = 'DELETE_NOTIF' | null;
+export type ConfirmModalType = "DELETE_NOTIF" | null;
