@@ -21,6 +21,7 @@ import { getBroadcastBreadcrumbs } from "../../config/breadcrumbs/broadcastBread
 import { getDashboardBreadcrumbs } from "../../config/breadcrumbs/dashboardBreadcrumb";
 import { getFacilityBreadcrumbs } from "../../config/breadcrumbs/facilityBreadcrumb";
 import { getSourceBreadcrumbs } from "../../config/breadcrumbs/sourceBreadcrumb";
+import { getOrganizationBreadcrumbs } from "../../config/breadcrumbs/organizationBreadcrumb";
 
 import "../MainLayout.css";
 
@@ -116,7 +117,7 @@ const systemBreadcrumbs: Record<string, BreadcrumbConfig> = {
   },
 
   [SYSTEM_ROUTES.ORGANIZATIONS]: {
-    label: "Tổ chức",
+    label: "Quản lý tổ chức",
     icon: <Network className="breadcrumb-icon" />,
   },
 
@@ -156,9 +157,9 @@ function AppBreadcrumb() {
     return null;
   }
 
-  // Breadcrumb riêng của các chức năng End User
+  // Breadcrumb riêng theo từng phân hệ
   const customItems = isSystemUser
-    ? undefined
+    ? getOrganizationBreadcrumbs(pathname, searchParams)
     : (getDashboardBreadcrumbs(pathname) ??
       getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
       getSourceBreadcrumbs(pathname) ??

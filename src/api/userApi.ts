@@ -26,7 +26,7 @@ export interface CreateUserDto {
   email: string;
   phoneNumber: string;
   organizationId: string;
-  facilityId: string;
+  facilityId: string | null;
   roleId: string;
   isActive: boolean;
 }
@@ -35,7 +35,7 @@ export interface UpdateUserDto {
   email: string;
   phoneNumber: string;
   organizationId: string;
-  facilityId: string;
+  facilityId: string | null;
   roleId: string;
   isActive: boolean;
 }
@@ -97,15 +97,17 @@ export const userApi = {
 
     return response.data.data;
   },
-  create: async (data: CreateUserDto): Promise<void> => {
-    const response = await axiosInstance.post<ApiResponse<unknown>>(
+  create: async (data: CreateUserDto): Promise<UserDto> => {
+    const response = await axiosInstance.post<ApiResponse<UserDto>>(
       "/Users",
       data,
     );
 
-    if (!response.data.success) {
+    if (!response.data.success || !response.data.data) {
       throw new Error(response.data.message || "Không thể tạo tài khoản");
     }
+
+    return response.data.data;
   },
   update: async (id: string, data: UpdateUserDto): Promise<void> => {
     const response = await axiosInstance.put<ApiResponse<unknown>>(
