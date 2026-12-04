@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Form } from "antd";
+import { Camera } from "lucide-react";
 
 import AppModal from "../../../../components/common/AppModal";
 import AppForm from "../../../../components/common/AppForm";
@@ -18,20 +19,39 @@ interface RoleUserModalProps {
   mode: RoleUserModalMode;
   user: RoleUser | null;
   existingUsers: RoleUser[];
-  roleOptions: { label: string; value: string }[];
-  onSave: (values: RoleUserFormValues) => void;
+  roleOptions: {
+    label: string;
+    value: string;
+  }[];
+  isSystemUser: boolean;
+  onSave: (values: RoleUserFormValues) => void | Promise<void>;
   onCancel: () => void;
 }
 
 const statusOptions = [
-  { label: "Đang hoạt động", value: "active" },
-  { label: "Ngưng hoạt động", value: "inactive" },
+  {
+    label: "Đang hoạt động",
+    value: "active",
+  },
+  {
+    label: "Ngưng hoạt động",
+    value: "inactive",
+  },
 ];
 
 const timezoneOptions = [
-  { label: "Hà Nội (GMT+07:00)", value: "Asia/Ho_Chi_Minh" },
-  { label: "Bangkok (GMT+07:00)", value: "Asia/Bangkok" },
-  { label: "Singapore (GMT+08:00)", value: "Asia/Singapore" },
+  {
+    label: "Hà Nội (GMT+07:00)",
+    value: "Asia/Ho_Chi_Minh",
+  },
+  {
+    label: "Bangkok (GMT+07:00)",
+    value: "Asia/Bangkok",
+  },
+  {
+    label: "Singapore (GMT+08:00)",
+    value: "Asia/Singapore",
+  },
 ];
 
 function RoleUserModal({
@@ -40,12 +60,17 @@ function RoleUserModal({
   user,
   existingUsers,
   roleOptions,
+  isSystemUser,
   onSave,
   onCancel,
 }: RoleUserModalProps) {
   const [form] = Form.useForm<RoleUserFormValues>();
+  const [saving, setSaving] = useState(false);
+
+  const savingRef = useRef(false);
 
   const isEdit = mode === "edit";
+  const isSystemEdit = isSystemUser && isEdit;
 
   useEffect(() => {
     if (!open) return;
@@ -53,15 +78,22 @@ function RoleUserModal({
     form.resetFields();
 
     if (isEdit && user) {
+      const currentRole = user.roleId
+        ? roleOptions.find(
+            (option) =>
+              option.value === user.role || option.label === user.role,
+          )
+        : undefined;
+
       form.setFieldsValue({
         username: user.username,
         fullName: user.fullName,
         identityNumber: user.identityNumber,
         phone: user.phone,
         email: user.email,
-        role: user.role,
+        role: currentRole?.value,
         status: user.status,
-        timezone: user.timezone,
+        timezone: user.timezone || undefined,
       });
     } else {
       form.setFieldsValue({
@@ -69,39 +101,64 @@ function RoleUserModal({
         timezone: "Asia/Ho_Chi_Minh",
       });
     }
-  }, [open, isEdit, user, form]);
+  }, [open, isEdit, user, roleOptions, form]);
 
   const handleSave = async () => {
+    if (savingRef.current) return;
+
+    savingRef.current = true;
+
     try {
       const values = await form.validateFields();
 
-      onSave({
+      setSaving(true);
+
+      await onSave({
         ...values,
-        username: values.username.trim(),
+        username: (values.username ?? "").trim(),
         fullName: (values.fullName ?? "").trim(),
         identityNumber: (values.identityNumber ?? "").trim(),
         phone: (values.phone ?? "").trim(),
-        email: values.email.trim(),
+        email: (values.email ?? "").trim(),
+        timezone: values.timezone ?? "",
       });
     } catch {
       return;
+    } finally {
+      setSaving(false);
+      savingRef.current = false;
     }
   };
+
+  const handleCancel = () => {
+    if (savingRef.current) return;
+
+    onCancel();
+  };
+
+  const modalTitle = isEdit
+    ? isSystemEdit
+      ? "Cập nhật tài khoản"
+      : "Cập nhật"
+    : "Thêm tài khoản quản trị";
 
   return (
     <AppModal
       open={open}
-      width={525}
+      width={isSystemEdit ? 430 : 525}
       title={null}
-      onCancel={onCancel}
-      className="role-user-modal"
+      onCancel={handleCancel}
+      className={`role-user-modal ${
+        isSystemEdit ? "role-user-modal--system" : ""
+      }`}
       footer={
         <div className="role-user-modal__footer">
           <AppButton
             variant="outline"
             width={120}
             height={44}
-            onClick={onCancel}>
+            disabled={saving}
+            onClick={handleCancel}>
             Hủy
           </AppButton>
 
@@ -109,14 +166,13 @@ function RoleUserModal({
             variant="primary"
             width={120}
             height={44}
+            disabled={saving}
             onClick={handleSave}>
-            Lưu
+            {saving ? "Đang lưu..." : "Lưu"}
           </AppButton>
         </div>
       }>
-      <h2 className="role-user-modal__title">
-        {isEdit ? "Cập nhật" : "Thêm tài khoản quản trị"}
-      </h2>
+      <h2 className="role-user-modal__title">{modalTitle}</h2>
 
       <AppForm<RoleUserFormValues>
         form={form}
@@ -124,6 +180,7 @@ function RoleUserModal({
         <Form.Item
           name="username"
           label="Tên đăng nhập"
+          className="role-user-modal__username"
           rules={[
             {
               required: true,
@@ -132,6 +189,8 @@ function RoleUserModal({
             },
             {
               validator: async (_, value: string | undefined) => {
+                if (isEdit) return;
+
                 const username = value?.trim().toLowerCase();
 
                 if (!username) return;
@@ -180,29 +239,38 @@ function RoleUserModal({
         {isEdit ? (
           <>
             <Form.Item name="phone" label="Số điện thoại">
-              <AppInput width="100%" disabled />
+              <AppInput width="100%" disabled placeholder="—" />
             </Form.Item>
 
             <Form.Item name="identityNumber" label="CMND/CCCD">
-              <AppInput width="100%" disabled />
+              <AppInput width="100%" disabled placeholder="—" />
             </Form.Item>
 
             <Form.Item name="fullName" label="Họ và tên">
-              <AppInput width="100%" disabled />
+              <AppInput width="100%" disabled placeholder="—" />
             </Form.Item>
 
             <Form.Item name="email" label="Email">
-              <AppInput width="100%" disabled />
+              <AppInput width="100%" disabled placeholder="—" />
             </Form.Item>
           </>
         ) : (
           <>
-            <Form.Item name="fullName" label="Tên người dùng">
+            <Form.Item
+              name="fullName"
+              label="Tên người dùng"
+              rules={[
+                {
+                  required: true,
+                  whitespace: true,
+                  message: "Vui lòng nhập tên người dùng",
+                },
+              ]}>
               <AppInput width="100%" placeholder="Nhập tên người dùng" />
             </Form.Item>
 
             <Form.Item name="identityNumber" label="Số CMND/CCCD">
-              <AppInput width="100%" placeholder="Nhập số CMND/CCCD" />
+              <AppInput width="100%" disabled placeholder="—" />
             </Form.Item>
 
             <Form.Item
@@ -237,7 +305,16 @@ function RoleUserModal({
 
         <Form.Item
           name="role"
-          label="Vai trò"
+          label={
+            isSystemEdit ? (
+              <span>
+                Vai trò
+                <span className="role-user-modal__required">*</span>
+              </span>
+            ) : (
+              "Vai trò"
+            )
+          }
           rules={[
             {
               required: true,
@@ -253,7 +330,16 @@ function RoleUserModal({
 
         <Form.Item
           name="status"
-          label="Trạng thái"
+          label={
+            isSystemEdit ? (
+              <span>
+                Trạng thái
+                <span className="role-user-modal__required">*</span>
+              </span>
+            ) : (
+              "Trạng thái"
+            )
+          }
           rules={[
             {
               required: true,
@@ -267,21 +353,46 @@ function RoleUserModal({
           />
         </Form.Item>
 
-        <Form.Item
-          name="timezone"
-          label="Múi giờ"
-          rules={[
-            {
-              required: true,
-              message: "Vui lòng chọn múi giờ",
-            },
-          ]}>
-          <AppSelect
-            width="100%"
-            placeholder="Chọn múi giờ"
-            options={timezoneOptions}
-          />
-        </Form.Item>
+        {!isSystemUser && (
+          <Form.Item name="timezone" label="Múi giờ">
+            <AppSelect
+              width="100%"
+              placeholder="Chọn múi giờ"
+              options={timezoneOptions}
+              disabled
+            />
+          </Form.Item>
+        )}
+
+        {isSystemEdit && (
+          <div className="role-user-modal__avatar-section">
+            <label className="role-user-modal__avatar-label">
+              Hình đại diện
+            </label>
+
+            <div className="role-user-modal__avatar">
+              <svg
+                width="54"
+                height="54"
+                viewBox="0 0 54 54"
+                fill="none"
+                aria-hidden="true">
+                <circle cx="27" cy="16" r="13" fill="#FFB38A" />
+
+                <ellipse cx="27" cy="43" rx="19" ry="9" fill="#FFB38A" />
+              </svg>
+
+              <button
+                type="button"
+                className="role-user-modal__avatar-camera"
+                disabled
+                title="Chưa hỗ trợ cập nhật ảnh đại diện"
+                aria-label="Cập nhật ảnh đại diện">
+                <Camera size={13} strokeWidth={1.5} />
+              </button>
+            </div>
+          </div>
+        )}
       </AppForm>
 
       <p className="role-user-modal__note">

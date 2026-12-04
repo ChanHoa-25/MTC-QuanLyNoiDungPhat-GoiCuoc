@@ -1,124 +1,148 @@
+.app-content:has(> .role-detail-settings) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .role-detail-settings {
   display: grid;
-  grid-template-columns: 275px minmax(0, 1fr);
+  flex: 1;
+  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 24px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.role-detail-settings__header {
+  display: flex;
+  flex-direction: column;
   gap: 20px;
   width: 100%;
   min-width: 0;
-  min-height: 100%;
-  font-family: var(--font-family);
-}
-
-.role-detail-settings__info,
-.role-detail-settings__users {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
   min-height: 0;
-  padding: 20px 22px;
+  padding: 24px;
   background: #ffffff;
   border-radius: 12px;
+  overflow-y: auto;
   box-sizing: border-box;
 }
 
 .role-detail-settings__title {
-  margin: 0 0 16px;
-  color: #e05200;
-  font-size: 23px;
+  flex-shrink: 0;
+  margin: 0;
+  color: var(--color-primary, #f26d21);
+  font-size: 20px;
   font-weight: 700;
-  line-height: 32px;
+  line-height: 28px;
+}
+
+.role-detail-settings__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
 }
 
 .role-detail-settings__field {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 20px;
-  color: #777777;
-  font-size: 14px;
+  width: 100%;
+  min-width: 0;
 }
 
-.role-detail-settings__field strong {
-  color: #4d4d4d;
+.role-detail-settings__label {
+  color: #333333;
   font-size: 14px;
   font-weight: 600;
+  line-height: 20px;
+}
+
+.role-detail-settings__value {
+  color: #666666;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .role-detail-settings__table {
   display: flex;
-  flex: 1;
   flex-direction: column;
-  min-width: 0;
-}
-
-.role-detail-settings__table .app-table {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.role-detail-settings__table .ant-table-wrapper {
+  gap: 16px;
   width: 100%;
-}
-
-.role-detail-settings__table .ant-table-thead > tr > th {
-  height: 38px;
-  padding: 0 8px;
-  background: #fce2d5;
-  color: #f26d21;
-  font-size: 13px;
-  font-weight: 700;
-  vertical-align: middle;
-}
-
-.role-detail-settings__table .ant-table-tbody > tr > td {
-  height: 38px;
-  padding: 0 8px;
-  color: #777777;
-  font-size: 13px;
-  vertical-align: middle;
+  min-width: 0;
+  min-height: 0;
+  padding: 24px;
+  background: #ffffff;
+  border-radius: 12px;
+  overflow: hidden;
   box-sizing: border-box;
 }
 
-.role-detail-settings__table .ant-table-tbody > tr:nth-child(odd) > td {
-  background: #f8f8f8;
-}
-
-.role-detail-settings__table .ant-table-tbody > tr:nth-child(even) > td {
-  background: #fafafa;
-}
-
-.role-detail-settings__table .ant-table-tbody > tr:hover > td {
-  background: #fff5ef !important;
-}
-
-.role-detail-settings__table .app-table-actions {
+.role-detail-settings__table-content {
   display: flex;
-  justify-content: center;
-  align-items: center;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
-.role-detail-settings__table .app-pagination {
-  margin-top: auto;
-  padding-top: 24px;
+.role-detail-settings__table-content .app-table {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 
-.role-detail-settings__modal-actions {
-  display: flex;
-  justify-content: center;
-  gap: 40px;
+.role-detail-settings__header {
+  scrollbar-width: thin;
+  scrollbar-color: #c2c2c2 transparent;
 }
 
-.role-detail-settings__confirm .app-confirm-modal__title {
-  color: #4d4d4d;
+.role-detail-settings__header::-webkit-scrollbar {
+  width: 4px;
 }
 
-@media (max-width: 900px) {
+.role-detail-settings__header::-webkit-scrollbar-thumb {
+  background: #c2c2c2;
+  border-radius: 4px;
+}
+
+@media (max-width: 1440px) {
   .role-detail-settings {
-    grid-template-columns: 1fr;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 20px;
   }
 
+  .role-detail-settings__header,
   .role-detail-settings__table {
-    min-height: 450px;
+    padding: 20px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .role-detail-settings {
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .role-detail-settings__header,
+  .role-detail-settings__table {
+    padding: 16px;
+  }
+
+  .role-detail-settings__title {
+    font-size: 18px;
+    line-height: 26px;
   }
 }

@@ -99,7 +99,7 @@ function SettingsRoute() {
 
   return (
     <Navigate
-      to={isSystemUser ? ROUTES.SETTINGS_CATEGORIES : ROUTES.SETTINGS_SYSTEM}
+      to={isSystemUser ? ROUTES.SETTINGS_ROLES : ROUTES.SETTINGS_SYSTEM}
       replace
     />
   );
@@ -437,6 +437,10 @@ export const routes: RouteObject[] = [
           {
             path: ROUTES.SETTINGS_ROLES,
             element: <RolesSettings />,
+          },
+          {
+            path: `${ROUTES.SETTINGS_ROLES}/create`,
+            element: <RoleUpdateSettings />,
           },
           {
             path: `${ROUTES.SETTINGS_ROLES}/:id/edit`,

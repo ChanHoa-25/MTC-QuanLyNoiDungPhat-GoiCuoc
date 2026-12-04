@@ -3,7 +3,6 @@
   padding-bottom: 0;
 }
 
-/* Modal */
 .role-user-modal .ant-modal-content {
   display: flex;
   flex-direction: column;
@@ -13,9 +12,9 @@
   padding: 20px 28px;
   border-radius: 16px;
   overflow: hidden;
+  box-sizing: border-box;
 }
 
-/* Nội dung modal */
 .role-user-modal .ant-modal-body {
   flex: 0 1 auto;
   min-height: 0;
@@ -24,14 +23,12 @@
   padding-right: 4px;
 }
 
-/* Nút đóng */
 .role-user-modal .ant-modal-close {
   top: 16px;
   right: 16px;
   color: #333333;
 }
 
-/* Tiêu đề */
 .role-user-modal__title {
   margin: 0 0 12px;
   padding-right: 24px;
@@ -42,7 +39,6 @@
   line-height: 32px;
 }
 
-/* Form */
 .role-user-modal__form .ant-form-item {
   margin-bottom: 8px;
 }
@@ -59,7 +55,6 @@
   line-height: 22px;
 }
 
-/* Dấu sao bắt buộc */
 .role-user-modal__form
   .ant-form-item-label
   > label.ant-form-item-required::before {
@@ -75,7 +70,6 @@
   content: "*";
 }
 
-/* Input và Select */
 .role-user-modal__form .app-input,
 .role-user-modal__form .app-select {
   height: 40px;
@@ -90,11 +84,11 @@
   color: #888888;
 }
 
-/* Ghi chú */
 .role-user-modal__note {
   margin: 4px 0 0;
   color: #888888;
   font-size: 12px;
+  line-height: 18px;
 }
 
 .role-user-modal__note span {
@@ -102,7 +96,6 @@
   font-weight: 700;
 }
 
-/* Footer */
 .role-user-modal .ant-modal-footer {
   flex-shrink: 0;
   margin-top: 0;
@@ -118,7 +111,220 @@
   width: 100%;
 }
 
-/* Responsive */
+.role-user-modal--system .ant-modal-content {
+  padding: 40px;
+  border-radius: 12px;
+}
+
+.role-user-modal--system .ant-modal-body {
+  padding-right: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.role-user-modal--system .ant-modal-close {
+  top: 16px;
+  right: 16px;
+  color: #333333;
+}
+
+.role-user-modal--system .role-user-modal__title {
+  margin: 0 0 32px;
+  padding-right: 0;
+  color: #e05200;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
+  text-align: left;
+}
+
+.role-user-modal--system .role-user-modal__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.role-user-modal--system .ant-form-item {
+  width: 100%;
+  margin-bottom: 0;
+}
+
+.role-user-modal--system .ant-form-item-label {
+  padding: 0 0 8px;
+}
+
+.role-user-modal--system .ant-form-item-label > label {
+  height: auto;
+  color: #4d4d4d;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.role-user-modal--system
+  .ant-form-item-label
+  > label.ant-form-item-required::before,
+.role-user-modal--system
+  .ant-form-item-label
+  > label.ant-form-item-required::after {
+  display: none !important;
+  content: none !important;
+}
+
+.role-user-modal--system .role-user-modal__required {
+  position: relative;
+  top: -3px;
+  margin-left: 2px;
+  color: #ff4d4f;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.role-user-modal--system .app-input,
+.role-user-modal--system .app-select {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  border-radius: 6px;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+.role-user-modal--system .app-input {
+  padding: 10px 12px;
+  line-height: 20px;
+}
+
+.role-user-modal--system .app-input:disabled,
+.role-user-modal--system .ant-input-disabled,
+.role-user-modal--system input:disabled {
+  background: #f4f4f4;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #999999;
+  -webkit-text-fill-color: #999999;
+  cursor: not-allowed;
+  box-shadow: none;
+  opacity: 1;
+}
+
+.role-user-modal--system .role-user-modal__username .app-input:disabled,
+.role-user-modal--system .role-user-modal__username input:disabled {
+  background: #d9d9d9;
+  border-color: transparent;
+}
+
+.role-user-modal--system input:disabled::placeholder {
+  color: #b3b3b3;
+  -webkit-text-fill-color: #b3b3b3;
+}
+
+.role-user-modal--system .ant-select {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.role-user-modal--system .ant-select-selector {
+  min-height: 44px;
+  border-radius: 6px;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+.role-user-modal--system .ant-select-selection-placeholder {
+  color: #bfbfbf;
+}
+
+.role-user-modal--system .ant-select-arrow {
+  color: #f26d21;
+}
+
+.role-user-modal--system .role-user-modal__avatar-section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+}
+
+.role-user-modal--system .role-user-modal__avatar-label {
+  color: #4d4d4d;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.role-user-modal--system .role-user-modal__avatar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  border: 2px solid #f26d21;
+  border-radius: 50%;
+  background: #ffffff;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.role-user-modal--system .role-user-modal__avatar-camera {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #f26d21;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #f26d21;
+  box-sizing: border-box;
+}
+
+.role-user-modal--system .role-user-modal__avatar-camera:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.role-user-modal--system .role-user-modal__note {
+  margin: 8px 0 0;
+  color: #999999;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.role-user-modal--system .role-user-modal__note span {
+  color: #ff4d4f;
+  font-weight: 700;
+}
+
+.role-user-modal--system .ant-modal-footer {
+  flex-shrink: 0;
+  margin-top: 0;
+  padding-top: 16px;
+  background: #ffffff;
+}
+
+.role-user-modal--system .role-user-modal__footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
 @media (max-width: 576px) {
   .role-user-modal {
     top: 12px;
@@ -131,5 +337,17 @@
 
   .role-user-modal__footer {
     gap: 16px;
+  }
+
+  .role-user-modal--system .ant-modal-content {
+    padding: 24px;
+  }
+
+  .role-user-modal--system .role-user-modal__title {
+    margin-bottom: 24px;
+  }
+
+  .role-user-modal--system .role-user-modal__footer {
+    gap: 20px;
   }
 }

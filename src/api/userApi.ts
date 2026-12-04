@@ -4,7 +4,7 @@ export interface UserDto {
   id: string;
   username: string;
   fullName: string;
-  email: string;
+  email: string | null;
   phoneNumber: string | null;
   isActive: boolean;
   twoFactorEnabled: boolean;
@@ -19,24 +19,26 @@ export interface UserDto {
   lastActivityAt: string | null;
   createdAt: string;
 }
+
 export interface CreateUserDto {
   username: string;
   password: string;
   fullName: string;
-  email: string;
-  phoneNumber: string;
-  organizationId: string;
+  email: string | null;
+  phoneNumber: string | null;
+  organizationId: string | null;
   facilityId: string | null;
   roleId: string;
   isActive: boolean;
 }
+
 export interface UpdateUserDto {
   fullName: string;
-  email: string;
-  phoneNumber: string;
-  organizationId: string;
+  email: string | null;
+  phoneNumber: string | null;
+  organizationId: string | null;
   facilityId: string | null;
-  roleId: string;
+  roleId: string | null;
   isActive: boolean;
 }
 
@@ -84,6 +86,7 @@ export const userApi = {
 
     return response.data.data;
   },
+
   getById: async (id: string): Promise<UserDto> => {
     const response = await axiosInstance.get<ApiResponse<UserDto>>(
       `/Users/${id}`,
@@ -97,6 +100,7 @@ export const userApi = {
 
     return response.data.data;
   },
+
   create: async (data: CreateUserDto): Promise<UserDto> => {
     const response = await axiosInstance.post<ApiResponse<UserDto>>(
       "/Users",
@@ -109,6 +113,7 @@ export const userApi = {
 
     return response.data.data;
   },
+
   update: async (id: string, data: UpdateUserDto): Promise<void> => {
     const response = await axiosInstance.put<ApiResponse<unknown>>(
       `/Users/${id}`,
@@ -119,6 +124,7 @@ export const userApi = {
       throw new Error(response.data.message || "Không thể cập nhật tài khoản");
     }
   },
+
   remove: async (id: string): Promise<void> => {
     const response = await axiosInstance.delete<ApiResponse<unknown>>(
       `/Users/${id}`,
@@ -128,6 +134,7 @@ export const userApi = {
       throw new Error(response.data.message || "Không thể xóa tài khoản");
     }
   },
+
   updateStatus: async (id: string, isActive: boolean): Promise<void> => {
     const response = await axiosInstance.patch<ApiResponse<unknown>>(
       `/Users/${id}/status`,

@@ -53,25 +53,29 @@ function CategoryDetailSettings() {
       if (catData) {
         setCategory({
           id: catData.id,
-          code: catData.description || catData.categoryName.substring(0, 10).toUpperCase(),
+          code:
+            catData.description ||
+            catData.categoryName.substring(0, 10).toUpperCase(),
           name: catData.categoryName,
           description: catData.description,
         });
       }
 
-      const mappedUsers: CategoryUser[] = (usersRes.items || []).map((u, idx) => ({
-        id: idx + 1,
-        rawId: u.id,
-        categoryId: 1, // mapping hiển thị
-        username: u.username,
-        fullName: u.fullName,
-        email: u.email,
-        phone: u.phoneNumber || "",
-        identityNumber: "",
-        role: u.roleName || u.roleCode || "Quản trị viên",
-        organizationId: u.organizationId,
-        facilityId: u.facilityId,
-      }));
+      const mappedUsers: CategoryUser[] = (usersRes.items || []).map(
+        (u, idx) => ({
+          id: idx + 1,
+          rawId: u.id,
+          categoryId: 1, // mapping hiển thị
+          username: u.username,
+          fullName: u.fullName,
+          email: u.email ?? "",
+          phone: u.phoneNumber || "",
+          identityNumber: "",
+          role: u.roleName || u.roleCode || "Quản trị viên",
+          organizationId: u.organizationId,
+          facilityId: u.facilityId,
+        }),
+      );
 
       setUsers(mappedUsers);
     } catch (err: unknown) {
@@ -108,8 +112,12 @@ function CategoryDetailSettings() {
         fullName: values.fullName,
         email: values.email,
         phoneNumber: values.phone,
-        organizationId: (targetUser as any)?.organizationId || "94edb2c4-12d3-4ac2-b637-a39a82e0f589",
-        facilityId: (targetUser as any)?.facilityId || "00000000-0000-0000-0000-000000000000",
+        organizationId:
+          (targetUser as any)?.organizationId ||
+          "94edb2c4-12d3-4ac2-b637-a39a82e0f589",
+        facilityId:
+          (targetUser as any)?.facilityId ||
+          "00000000-0000-0000-0000-000000000000",
         roleId: "00000000-0000-0000-0000-000000000000",
         isActive: true,
       });
@@ -123,7 +131,8 @@ function CategoryDetailSettings() {
       message.success("Cập nhật tài khoản quản trị thành công");
       closeModal();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Cập nhật tài khoản thất bại";
+      const msg =
+        err instanceof Error ? err.message : "Cập nhật tài khoản thất bại";
       message.error(msg);
     }
   };
@@ -172,17 +181,23 @@ function CategoryDetailSettings() {
 
   return (
     <div className="category-detail">
-      <h2 className="category-detail__title">Lĩnh vực: {category?.name || "Chi tiết"}</h2>
+      <h2 className="category-detail__title">
+        Lĩnh vực: {category?.name || "Chi tiết"}
+      </h2>
 
       <div className="category-detail__info">
         <div className="category-detail__field">
           <label className="category-detail__label">Mã lĩnh vực</label>
-          <span className="category-detail__value">{category?.code || "--"}</span>
+          <span className="category-detail__value">
+            {category?.code || "--"}
+          </span>
         </div>
 
         <div className="category-detail__field">
           <label className="category-detail__label">Tên lĩnh vực</label>
-          <span className="category-detail__value">{category?.name || "--"}</span>
+          <span className="category-detail__value">
+            {category?.name || "--"}
+          </span>
         </div>
       </div>
 

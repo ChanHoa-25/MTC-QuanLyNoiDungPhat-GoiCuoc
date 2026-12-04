@@ -43,7 +43,7 @@ const mapUserToFacilityUser = (user: UserDto): FacilityUser => ({
   username: user.username,
   fullName: user.fullName,
   phone: user.phoneNumber ?? "",
-  email: user.email,
+  email: user.email ?? " ",
   roleId: user.roleId,
   role: user.roleName ?? user.roleCode ?? "",
   status: user.isActive ? "active" : "inactive",
