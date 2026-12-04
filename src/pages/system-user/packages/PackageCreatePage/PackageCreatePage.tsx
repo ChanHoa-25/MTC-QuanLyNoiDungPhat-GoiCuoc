@@ -1,21 +1,40 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { InputNumber, message, Radio } from "antd";
+import { InputNumber, message, Radio, Spin } from "antd";
+import axios from "axios";
+import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import { PlusCircle, Trash2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 
 import AppButton from "../../../../components/common/AppButton";
 import AppInput from "../../../../components/common/AppInput";
 import AppSelect from "../../../../components/common/AppSelect";
 import AppDatePicker from "../../../../components/common/AppDatePicker";
+
+import packageApi from "../../../../api/packageApi";
+import type { PackageUpsertRequest } from "../../../../api/packageApi";
+
 import { SYSTEM_ROUTES } from "../../../../constants/route.constants";
 
 import "./PackageCreatePage.css";
 
 type DeviceLimitMode = "unlimited" | "limited";
 type VisibilityMode = "private" | "public" | "scheduled";
-type PackageStatus = "active" | "inactive" | "stopped";
+type PackageStatus = "active" | "stopped";
+interface PackageFormErrors {
+  capacity?: string;
+  name?: string;
+  price?: string;
+  duration?: string;
+  status?: string;
+  deviceLimit?: string;
+  visibilityMode?: string;
+  startDate?: string;
+  endDate?: string;
+  registrationPeriod?: string;
+  form?: string;
+}
 
 interface PackageDuration {
   id: number;
@@ -30,136 +49,516 @@ interface PackageDuration {
   endDate: Dayjs | null;
 }
 
-const createPackageDuration = (id: number): PackageDuration => ({
-  id,
+const DURATION_OPTIONS = [
+  { label: "1 tháng", value: "1 tháng" },
+  { label: "6 tháng", value: "6 tháng" },
+  { label: "1 năm", value: "1 năm" },
+];
+
+const DURATION_MONTHS: Record<string, number> = {
+  "1 tháng": 1,
+  "6 tháng": 6,
+  "1 năm": 12,
+};
+
+const STATUS_OPTIONS = [
+  { label: "Kinh doanh", value: "active" },
+  { label: "Ngưng kinh doanh", value: "stopped" },
+];
+
+const MAX_INTEGER = 2147483647;
+
+const createPackageDuration = (): PackageDuration => ({
+  id: 1,
   name: "",
   price: null,
   duration: "1 tháng",
   status: "active",
-  deviceLimitMode: "unlimited",
+  deviceLimitMode: "limited",
   deviceLimit: null,
-  visibilityMode: "private",
+  visibilityMode: "scheduled",
   startDate: null,
   endDate: null,
 });
 
+const generatePackageCode = (
+  capacity: number,
+  durationMonths: number,
+): string => {
+  const uniqueId = crypto.randomUUID().replace(/-/g, "");
+
+  return `PKG-${capacity}-${durationMonths}-${uniqueId}`.slice(0, 50);
+};
+
+const getErrorMessage = (error: unknown): string => {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data;
+
+    if (typeof data?.message === "string") {
+      return data.message;
+    }
+
+    if (typeof data?.title === "string") {
+      return data.title;
+    }
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return "Không thể tạo gói cước. Vui lòng thử lại.";
+};
+
 function PackageCreatePage() {
   const navigate = useNavigate();
+  const { id } = useParams<{ id: string }>();
+
+  const isEditMode = Boolean(id);
 
   const [capacity, setCapacity] = useState<number | null>(null);
-  const [capacityName, setCapacityName] = useState("");
 
   const [durations, setDurations] = useState<PackageDuration[]>([
-    createPackageDuration(1),
+    createPackageDuration(),
   ]);
 
-  const updateDuration = (id: number, changes: Partial<PackageDuration>) => {
-    setDurations((previous) =>
-      previous.map((item) => (item.id === id ? { ...item, ...changes } : item)),
-    );
-  };
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [errors, setErrors] = useState<PackageFormErrors>({});
+  const [loading, setLoading] = useState(isEditMode);
+  const [loadError, setLoadError] = useState("");
+  const [originalPackageCode, setOriginalPackageCode] = useState("");
+  const [originalDescription, setOriginalDescription] = useState<string | null>(
+    null,
+  );
 
-  const handleAddDuration = () => {
-    setDurations((previous) => {
-      const nextId = Math.max(0, ...previous.map((item) => item.id)) + 1;
+  useEffect(() => {
+    let cancelled = false;
 
-      return [...previous, createPackageDuration(nextId)];
+    setErrors({});
+    setLoadError("");
+
+    if (!id) {
+      setCapacity(null);
+      setDurations([createPackageDuration()]);
+      setOriginalPackageCode("");
+      setOriginalDescription(null);
+      setLoading(false);
+      return;
+    }
+
+    const loadPackage = async () => {
+      setLoading(true);
+
+      try {
+        const data = await packageApi.getById(id);
+
+        if (cancelled) return;
+
+        if (data.isCustom) {
+          throw new Error("Không thể chỉnh sửa gói cước tùy chỉnh tại đây");
+        }
+
+        const duration = Object.keys(DURATION_MONTHS).find(
+          (key) => DURATION_MONTHS[key] === data.durationMonths,
+        );
+
+        if (!duration) {
+          throw new Error("Thời hạn gói cước không được hỗ trợ");
+        }
+
+        const startDate = dayjs(data.registrationStartsAt);
+
+        const endDate = dayjs(data.registrationEndsAt);
+
+        if (!startDate.isValid() || !endDate.isValid()) {
+          throw new Error("Thời gian đăng ký gói cước không hợp lệ");
+        }
+
+        setCapacity(data.maxStorageGB);
+        setOriginalPackageCode(data.packageCode);
+        setOriginalDescription(data.description ?? null);
+
+        setDurations([
+          {
+            id: 1,
+            name: data.packageName,
+            price: data.pricePerMonth,
+            duration,
+            status: data.isActive ? "active" : "stopped",
+            deviceLimitMode: "limited",
+            deviceLimit: data.maxDevices,
+            visibilityMode: "scheduled",
+            startDate,
+            endDate,
+          },
+        ]);
+      } catch (error) {
+        if (!cancelled) {
+          setLoadError(getErrorMessage(error));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadPackage();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const clearErrors = (...fields: (keyof PackageFormErrors)[]) => {
+    setErrors((previous) => {
+      const next = { ...previous };
+
+      fields.forEach((field) => {
+        delete next[field];
+      });
+
+      delete next.form;
+
+      return next;
     });
   };
 
-  const handleRemoveDuration = (id: number) => {
-    if (durations.length <= 1) {
-      message.warning("Cần có ít nhất một gói cước");
+  const updateDuration = (id: number, changes: Partial<PackageDuration>) => {
+    if (savingRef.current) return;
+
+    setDurations((previous) =>
+      previous.map((item) => (item.id === id ? { ...item, ...changes } : item)),
+    );
+
+    const fields: (keyof PackageFormErrors)[] = [];
+
+    if ("name" in changes) fields.push("name");
+    if ("price" in changes) fields.push("price");
+
+    if ("duration" in changes) {
+      fields.push("duration", "registrationPeriod");
+    }
+
+    if ("status" in changes) fields.push("status");
+
+    if ("deviceLimit" in changes || "deviceLimitMode" in changes) {
+      fields.push("deviceLimit");
+    }
+
+    if ("visibilityMode" in changes) {
+      fields.push(
+        "visibilityMode",
+        "startDate",
+        "endDate",
+        "registrationPeriod",
+      );
+    }
+
+    if ("startDate" in changes) {
+      fields.push("startDate", "endDate", "registrationPeriod");
+    }
+
+    if ("endDate" in changes) {
+      fields.push("endDate", "registrationPeriod");
+    }
+
+    clearErrors(...fields);
+  };
+  const handleStartDateChange = (
+    item: PackageDuration,
+    value: Dayjs | null,
+  ) => {
+    const shouldResetEndDate =
+      !value || (item.endDate !== null && item.endDate.isBefore(value, "day"));
+
+    updateDuration(item.id, {
+      startDate: value,
+      endDate: shouldResetEndDate ? null : item.endDate,
+    });
+  };
+
+  const handleEndDateChange = (item: PackageDuration, value: Dayjs | null) => {
+    if (value && item.startDate && value.isBefore(item.startDate, "day")) {
+      setErrors((previous) => ({
+        ...previous,
+        endDate: "Ngày kết thúc không được trước ngày bắt đầu",
+      }));
+
       return;
     }
 
-    setDurations((previous) => previous.filter((item) => item.id !== id));
+    updateDuration(item.id, {
+      endDate: value,
+    });
   };
 
   const handleCancel = () => {
+    if (savingRef.current) return;
+
     navigate(SYSTEM_ROUTES.PACKAGES);
   };
 
-  const handleSave = (event: FormEvent<HTMLFormElement>) => {
+  const handleSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (capacity === null || capacity <= 0) {
-      message.warning("Vui lòng nhập số dung lượng hợp lệ");
+    if (savingRef.current || loading || loadError) return;
+
+    if (isEditMode && !originalPackageCode) {
+      setErrors({
+        form: "Không xác định được mã gói cước cần chỉnh sửa",
+      });
       return;
     }
-    if (!capacityName.trim()) {
-      message.warning("Vui lòng nhập tên dung lượng");
+
+    const nextErrors: PackageFormErrors = {};
+
+    if (
+      capacity === null ||
+      !Number.isInteger(capacity) ||
+      capacity <= 0 ||
+      capacity > MAX_INTEGER
+    ) {
+      nextErrors.capacity = "Vui lòng nhập số dung lượng hợp lệ";
+    }
+
+    if (durations.length !== 1) {
+      setErrors({
+        ...nextErrors,
+        form: "Hệ thống hiện chỉ hỗ trợ tạo một gói cước cho mỗi dung lượng",
+      });
       return;
     }
 
-    for (const item of durations) {
-      if (!item.name.trim()) {
-        message.warning("Vui lòng nhập tên gói cước");
+    const item = durations[0];
+    const packageName = item.name.trim();
+    const durationMonths = DURATION_MONTHS[item.duration];
+
+    if (!packageName) {
+      nextErrors.name = "Vui lòng nhập tên gói cước";
+    } else if (packageName.length > 255) {
+      nextErrors.name = "Tên gói cước không được vượt quá 255 ký tự";
+    }
+
+    if (item.price === null) {
+      nextErrors.price = "Vui lòng nhập giá gói cước";
+    } else if (!Number.isFinite(item.price) || item.price < 0) {
+      nextErrors.price = "Giá gói cước không hợp lệ";
+    }
+
+    if (!durationMonths) {
+      nextErrors.duration = "Vui lòng chọn thời hạn";
+    }
+
+    if (item.status !== "active" && item.status !== "stopped") {
+      nextErrors.status = "Vui lòng chọn trạng thái";
+    }
+
+    if (item.deviceLimitMode !== "limited") {
+      nextErrors.deviceLimit = "Hệ thống chưa hỗ trợ thiết bị không giới hạn";
+    } else if (item.deviceLimit === null) {
+      nextErrors.deviceLimit = "Vui lòng nhập số lượng thiết bị";
+    } else if (
+      !Number.isInteger(item.deviceLimit) ||
+      item.deviceLimit <= 0 ||
+      item.deviceLimit > MAX_INTEGER
+    ) {
+      nextErrors.deviceLimit = "Số lượng thiết bị không hợp lệ";
+    }
+
+    if (item.visibilityMode !== "scheduled") {
+      nextErrors.visibilityMode = "Vui lòng chọn công khai có thời hạn";
+    }
+
+    if (!item.startDate || !item.startDate.isValid()) {
+      nextErrors.startDate = "Vui lòng chọn ngày bắt đầu";
+    }
+
+    if (!item.endDate || !item.endDate.isValid()) {
+      nextErrors.endDate = "Vui lòng chọn ngày kết thúc";
+    }
+
+    if (
+      item.startDate &&
+      item.endDate &&
+      item.startDate.isValid() &&
+      item.endDate.isValid() &&
+      item.endDate.isBefore(item.startDate, "day")
+    ) {
+      nextErrors.endDate = "Ngày kết thúc không được trước ngày bắt đầu";
+    }
+
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
+
+    if (
+      capacity === null ||
+      item.price === null ||
+      item.deviceLimit === null ||
+      !item.startDate ||
+      !item.endDate
+    ) {
+      return;
+    }
+
+    const startDate = item.startDate.startOf("day");
+    const endDate = item.endDate.endOf("day");
+
+    savingRef.current = true;
+    setSaving(true);
+
+    try {
+      const existingPackages = await packageApi.getAll();
+
+      const catalogPackages = existingPackages.filter(
+        (pkg) => !pkg.isCustom && pkg.id !== id,
+      );
+
+      const duplicateCapacity = catalogPackages.some(
+        (pkg) => pkg.maxStorageGB === capacity,
+      );
+
+      if (duplicateCapacity) {
+        setErrors((previous) => ({
+          ...previous,
+          capacity: `Dung lượng ${capacity}GB đã tồn tại`,
+        }));
+
         return;
       }
 
-      if (!item.duration) {
-        message.warning("Vui lòng chọn thời hạn");
+      const overlappingPackage = catalogPackages.find((pkg) => {
+        if (pkg.durationMonths !== durationMonths) {
+          return false;
+        }
+
+        const existingStart = dayjs(pkg.registrationStartsAt);
+
+        const existingEnd = dayjs(pkg.registrationEndsAt);
+
+        if (!existingStart.isValid() || !existingEnd.isValid()) {
+          return false;
+        }
+
+        return (
+          !startDate.isAfter(existingEnd) && !endDate.isBefore(existingStart)
+        );
+      });
+
+      if (overlappingPackage) {
+        setErrors((previous) => ({
+          ...previous,
+          registrationPeriod: `Thời gian đăng ký bị trùng với gói "${overlappingPackage.packageName}" cùng thời hạn`,
+        }));
+
         return;
       }
 
-      if (!item.status) {
-        message.warning("Vui lòng chọn trạng thái");
-        return;
+      const payload: PackageUpsertRequest = {
+        packageCode: isEditMode
+          ? originalPackageCode
+          : generatePackageCode(capacity, durationMonths),
+        packageName,
+        description: isEditMode ? originalDescription : null,
+        pricePerMonth: item.price,
+        maxDevices: item.deviceLimit,
+        maxStorageGB: capacity,
+        durationMonths,
+        registrationStartsAt: startDate.toISOString(),
+        registrationEndsAt: endDate.toISOString(),
+        isActive: item.status === "active",
+        isCustom: false,
+      };
+
+      if (id) {
+        await packageApi.update(id, payload);
+
+        message.success("Cập nhật gói cước thành công");
+      } else {
+        await packageApi.create(payload);
+
+        message.success("Thêm gói cước thành công");
       }
+
+      navigate(SYSTEM_ROUTES.PACKAGES, {
+        replace: true,
+      });
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      const normalizedMessage = errorMessage.toLowerCase();
 
       if (
-        item.deviceLimitMode === "limited" &&
-        (item.deviceLimit === null || item.deviceLimit <= 0)
+        normalizedMessage.includes("dung lượng") &&
+        (normalizedMessage.includes("đã được dùng") ||
+          normalizedMessage.includes("đã tồn tại") ||
+          normalizedMessage.includes("trùng"))
       ) {
-        message.warning("Vui lòng nhập giới hạn thiết bị");
-        return;
+        setErrors((previous) => ({
+          ...previous,
+          capacity: errorMessage,
+        }));
+      } else if (
+        normalizedMessage.includes("thời gian") &&
+        normalizedMessage.includes("trùng")
+      ) {
+        setErrors((previous) => ({
+          ...previous,
+          registrationPeriod: errorMessage,
+        }));
+      } else {
+        setErrors((previous) => ({
+          ...previous,
+          form: errorMessage,
+        }));
       }
-
-      if (item.visibilityMode === "scheduled") {
-        if (!item.startDate || !item.endDate) {
-          message.warning("Vui lòng chọn thời gian công khai");
-          return;
-        }
-
-        if (item.endDate.isBefore(item.startDate, "day")) {
-          message.warning("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu");
-          return;
-        }
-      }
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-
-    const draft = {
-      capacity,
-      capacityName: capacityName.trim(),
-      packages: durations.map((item) => ({
-        name: item.name.trim(),
-        price: item.price,
-        duration: item.duration,
-        status: item.status,
-        deviceLimit:
-          item.deviceLimitMode === "unlimited" ? null : item.deviceLimit,
-        visibilityMode: item.visibilityMode,
-        startDate:
-          item.visibilityMode === "scheduled"
-            ? item.startDate?.format("YYYY-MM-DD")
-            : null,
-        endDate:
-          item.visibilityMode === "scheduled"
-            ? item.endDate?.format("YYYY-MM-DD")
-            : null,
-      })),
-    };
-
-    console.log("Package draft:", draft);
-
-    message.info("Dữ liệu hợp lệ. Chưa kết nối API tạo gói cước.");
   };
+  if (loading) {
+    return (
+      <div className="package-create-page">
+        <div className="package-create-card">
+          <h2 className="package-create-title">Chỉnh sửa gói cước</h2>
 
+          <div className="package-create-loading">
+            <Spin />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="package-create-page">
+        <div className="package-create-card">
+          <h2 className="package-create-title">Chỉnh sửa gói cước</h2>
+
+          <div className="package-create-form-error" role="alert">
+            {loadError}
+          </div>
+
+          <div className="package-create-footer">
+            <AppButton variant="outline" onClick={handleCancel}>
+              Quay lại
+            </AppButton>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <form className="package-create-page" onSubmit={handleSave}>
       <div className="package-create-card">
-        <h2 className="package-create-title">Thêm gói cước</h2>
+        <h2 className="package-create-title">
+          {isEditMode ? "Chỉnh sửa gói cước" : "Thêm gói cước"}
+        </h2>
 
         <div className="package-create-capacity">
           <div className="package-create-field">
@@ -170,27 +569,36 @@ function PackageCreatePage() {
 
             <InputNumber
               min={1}
+              max={MAX_INTEGER}
               precision={0}
               value={capacity}
-              onChange={setCapacity}
+              disabled={saving}
+              status={errors.capacity ? "error" : undefined}
+              onChange={(value) => {
+                setCapacity(value);
+                clearErrors("capacity");
+              }}
               placeholder="Nhập số dung lượng"
               addonAfter="GB"
               style={{ width: "100%" }}
             />
+
+            {errors.capacity && (
+              <span className="package-create-error">{errors.capacity}</span>
+            )}
           </div>
 
           <div className="package-create-field">
-            <label>
-              Tên dung lượng:
-              <span className="package-create-required">*</span>
-            </label>
+            <label>Tên dung lượng:</label>
 
-            <AppInput
-              width="100%"
-              value={capacityName}
-              onChange={(event) => setCapacityName(event.target.value)}
-              placeholder="Nhập tên dung lượng"
-            />
+            <div title="Backend chưa hỗ trợ tên dung lượng">
+              <AppInput
+                width="100%"
+                value=""
+                disabled
+                placeholder="Chưa hỗ trợ"
+              />
+            </div>
           </div>
         </div>
 
@@ -200,67 +608,65 @@ function PackageCreatePage() {
               <button
                 type="button"
                 className="package-create-remove"
-                title="Xóa gói cước"
-                disabled={durations.length === 1}
-                onClick={() => handleRemoveDuration(item.id)}>
+                title="Cần có ít nhất một gói cước"
+                disabled>
                 <Trash2 size={19} />
               </button>
 
               <div className="package-create-content">
                 <div className="package-create-left">
-                  <h3>Thông tin gói cước</h3>
-
                   <div className="package-create-field">
                     <label>
                       Tên gói cước:
                       <span className="package-create-required">*</span>
                     </label>
-                    <AppInput
-                      width="100%"
-                      value={item.name}
-                      onChange={(event) =>
-                        updateDuration(item.id, {
-                          name: event.target.value,
-                        })
-                      }
-                      placeholder="Nhập tên gói cước"
-                    />
+
+                    <div
+                      className={errors.name ? "package-create-invalid" : ""}>
+                      <AppInput
+                        width="100%"
+                        value={item.name}
+                        disabled={saving}
+                        onChange={(event) =>
+                          updateDuration(item.id, {
+                            name: event.target.value,
+                          })
+                        }
+                        placeholder="Nhập tên gói cước"
+                      />
+                    </div>
+
+                    {errors.name && (
+                      <span className="package-create-error">
+                        {errors.name}
+                      </span>
+                    )}
                   </div>
 
                   <div className="package-create-field">
                     <label>Giá gói cước:</label>
+
                     <InputNumber
                       min={0}
                       precision={0}
                       value={item.price}
-                      onChange={(value) =>
-                        updateDuration(item.id, { price: value })
-                      }
-                      placeholder="Nhập giá gói cước"
-                      addonAfter="VND"
-                      style={{ width: "100%" }}
-                    />
-                  </div>
-
-                  <div className="package-create-field">
-                    <label>
-                      Trạng thái:
-                      <span className="package-create-required">*</span>
-                    </label>
-                    <AppSelect
-                      width="100%"
-                      value={item.status}
+                      disabled={saving}
+                      status={errors.price ? "error" : undefined}
                       onChange={(value) =>
                         updateDuration(item.id, {
-                          status: value as PackageStatus,
+                          price: value,
                         })
                       }
-                      options={[
-                        { label: "Kinh doanh", value: "active" },
-                        { label: "Chưa kinh doanh", value: "inactive" },
-                        { label: "Ngừng kinh doanh", value: "stopped" },
-                      ]}
+                      placeholder="Nhập giá gói cước"
+                      addonAfter="VND/tháng"
+                      style={{ width: "100%" }}
                     />
+
+                    {errors.price && (
+                      <span className="package-create-error">
+                        {errors.price}
+                      </span>
+                    )}
                   </div>
 
                   <div className="package-create-field">
@@ -269,55 +675,56 @@ function PackageCreatePage() {
                       <span className="package-create-required">*</span>
                     </label>
 
-                    <div className="package-create-duration-options">
-                      {["1 tháng", "3 tháng", "12 tháng"].map((duration) => (
-                        <button
-                          key={duration}
-                          type="button"
-                          className={`package-create-duration-button ${
-                            item.duration === duration ? "is-active" : ""
-                          }`}
-                          onClick={() => updateDuration(item.id, { duration })}>
-                          {duration}
-                        </button>
-                      ))}
-
-                      <span className="package-create-duration-separator" />
-
-                      <button
-                        type="button"
-                        className={`package-create-duration-button ${
-                          !["1 tháng", "3 tháng", "12 tháng"].includes(
-                            item.duration,
-                          )
-                            ? "is-active"
-                            : ""
-                        }`}
-                        onClick={() =>
+                    <div
+                      className={
+                        errors.duration ? "package-create-invalid" : ""
+                      }>
+                      <AppSelect
+                        width="100%"
+                        value={item.duration}
+                        disabled={saving}
+                        onChange={(value) =>
                           updateDuration(item.id, {
-                            duration: "6 tháng",
+                            duration: String(value),
                           })
-                        }>
-                        Tùy chọn
-                      </button>
-
-                      {!["1 tháng", "3 tháng", "12 tháng"].includes(
-                        item.duration,
-                      ) && (
-                        <InputNumber
-                          min={1}
-                          precision={0}
-                          value={parseInt(item.duration, 10) || null}
-                          onChange={(value) =>
-                            updateDuration(item.id, {
-                              duration: value ? `${value} tháng` : "",
-                            })
-                          }
-                          addonAfter="tháng"
-                          className="package-create-custom-duration"
-                        />
-                      )}
+                        }
+                        options={DURATION_OPTIONS}
+                      />
                     </div>
+
+                    {errors.duration && (
+                      <span className="package-create-error">
+                        {errors.duration}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="package-create-field">
+                    <label>
+                      Trạng thái:
+                      <span className="package-create-required">*</span>
+                    </label>
+
+                    <div
+                      className={errors.status ? "package-create-invalid" : ""}>
+                      <AppSelect
+                        width="100%"
+                        value={item.status}
+                        disabled={saving}
+                        onChange={(value) =>
+                          updateDuration(item.id, {
+                            status: value as PackageStatus,
+                          })
+                        }
+                        options={STATUS_OPTIONS}
+                      />
+                    </div>
+
+                    {errors.status && (
+                      <span className="package-create-error">
+                        {errors.status}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -327,31 +734,48 @@ function PackageCreatePage() {
 
                     <Radio.Group
                       value={item.deviceLimitMode}
+                      disabled={saving}
                       onChange={(event) =>
                         updateDuration(item.id, {
                           deviceLimitMode: event.target.value,
                         })
                       }>
-                      <div className="package-create-radio-option">
-                        <Radio value="unlimited">Không giới hạn</Radio>
+                      <div
+                        className="package-create-radio-option"
+                        title="Chưa xác nhận quy ước không giới hạn thiết bị từ Backend">
+                        <Radio value="unlimited" disabled>
+                          Không giới hạn
+                        </Radio>
                       </div>
 
                       <div className="package-create-radio-option">
                         <Radio value="limited">Giới hạn số lượng</Radio>
 
-                        <InputNumber
-                          min={1}
-                          precision={0}
-                          value={item.deviceLimit}
-                          disabled={item.deviceLimitMode !== "limited"}
-                          onChange={(value) =>
-                            updateDuration(item.id, {
-                              deviceLimit: value,
-                            })
-                          }
-                          placeholder="Nhập số lượng"
-                          addonAfter="Thiết bị/Tổ chức"
-                        />
+                        <div className="package-create-device-field">
+                          <InputNumber
+                            min={1}
+                            max={MAX_INTEGER}
+                            precision={0}
+                            value={item.deviceLimit}
+                            status={errors.deviceLimit ? "error" : undefined}
+                            disabled={
+                              saving || item.deviceLimitMode !== "limited"
+                            }
+                            onChange={(value) =>
+                              updateDuration(item.id, {
+                                deviceLimit: value,
+                              })
+                            }
+                            placeholder="Nhập số lượng"
+                            addonAfter="Thiết bị/Tổ chức"
+                          />
+
+                          {errors.deviceLimit && (
+                            <span className="package-create-error">
+                              {errors.deviceLimit}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </Radio.Group>
                   </div>
@@ -361,71 +785,136 @@ function PackageCreatePage() {
 
                     <Radio.Group
                       value={item.visibilityMode}
+                      disabled={saving}
                       onChange={(event) =>
                         updateDuration(item.id, {
                           visibilityMode: event.target.value,
                         })
                       }>
-                      <div className="package-create-radio-option">
-                        <Radio value="private">Không công khai</Radio>
+                      <div
+                        className="package-create-radio-option"
+                        title="Backend chưa hỗ trợ trạng thái công khai riêng">
+                        <Radio value="private" disabled>
+                          Không công khai
+                        </Radio>
                       </div>
 
-                      <div className="package-create-radio-option">
-                        <Radio value="public">Công khai không thời hạn</Radio>
+                      <div
+                        className="package-create-radio-option"
+                        title="Chờ xác nhận quy ước công khai không thời hạn">
+                        <Radio value="public" disabled>
+                          Công khai không thời hạn
+                        </Radio>
                       </div>
 
                       <div className="package-create-radio-option">
                         <Radio value="scheduled">Công khai có thời hạn</Radio>
 
                         <div className="package-create-date-range">
-                          <AppDatePicker
-                            width={125}
-                            value={item.startDate}
-                            onChange={(value) =>
-                              updateDuration(item.id, {
-                                startDate: value,
-                              })
-                            }
-                            disabled={item.visibilityMode !== "scheduled"}
-                          />
+                          <div className="package-create-date-field">
+                            <AppDatePicker
+                              width={125}
+                              placeholder="Từ ngày"
+                              value={item.startDate}
+                              status={
+                                errors.startDate || errors.registrationPeriod
+                                  ? "error"
+                                  : undefined
+                              }
+                              onChange={(value) =>
+                                handleStartDateChange(item, value)
+                              }
+                              disabled={
+                                saving || item.visibilityMode !== "scheduled"
+                              }
+                            />
+
+                            {errors.startDate && (
+                              <span className="package-create-error">
+                                {errors.startDate}
+                              </span>
+                            )}
+                          </div>
 
                           <span className="package-create-date-arrow">›</span>
 
-                          <AppDatePicker
-                            width={125}
-                            value={item.endDate}
-                            onChange={(value) =>
-                              updateDuration(item.id, {
-                                endDate: value,
-                              })
-                            }
-                            disabled={item.visibilityMode !== "scheduled"}
-                          />
+                          <div className="package-create-date-field">
+                            <AppDatePicker
+                              width={125}
+                              placeholder="Đến ngày"
+                              value={item.endDate}
+                              status={
+                                errors.endDate || errors.registrationPeriod
+                                  ? "error"
+                                  : undefined
+                              }
+                              onChange={(value) =>
+                                handleEndDateChange(item, value)
+                              }
+                              disabled={
+                                saving ||
+                                item.visibilityMode !== "scheduled" ||
+                                !item.startDate
+                              }
+                              disabledDate={(current) =>
+                                Boolean(
+                                  item.startDate &&
+                                  current.isBefore(item.startDate, "day"),
+                                )
+                              }
+                            />
+
+                            {errors.endDate && (
+                              <span className="package-create-error">
+                                {errors.endDate}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </Radio.Group>
+                    {errors.visibilityMode && (
+                      <span className="package-create-error">
+                        {errors.visibilityMode}
+                      </span>
+                    )}
+
+                    {errors.registrationPeriod && (
+                      <span className="package-create-error">
+                        {errors.registrationPeriod}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
             </div>
           ))}
         </div>
+        {errors.form && (
+          <div className="package-create-form-error" role="alert">
+            {errors.form}
+          </div>
+        )}
 
         <button
           type="button"
           className="package-create-add-duration"
-          onClick={handleAddDuration}>
+          title="Backend chưa hỗ trợ nhiều gói cùng dung lượng"
+          disabled>
           <PlusCircle size={18} />
           Thêm gói cước cho thời hạn khác
         </button>
 
         <div className="package-create-footer">
-          <AppButton variant="outline" onClick={handleCancel}>
+          <AppButton variant="outline" disabled={saving} onClick={handleCancel}>
             Hủy
           </AppButton>
 
-          <button type="submit" className="package-create-save">
-            Lưu
+          <button
+            type="submit"
+            className="package-create-save"
+            disabled={saving}>
+            {saving ? "Đang lưu..." : "Lưu"}
           </button>
         </div>
       </div>

@@ -1,4 +1,9 @@
-export type PackageStatus = "active" | "inactive" | "stopped" | "expired";
+export type PackageStatus =
+  | "active"
+  | "inactive"
+  | "stopped"
+  | "expired"
+  | "unknown";
 
 export interface PackageItem {
   id: string;
@@ -8,7 +13,7 @@ export interface PackageItem {
   deviceLimit: string;
   price: number;
   visibility: string;
-  registrations: number;
+  registrations: number | null;
   createdAt: string;
   status: PackageStatus;
 }
@@ -23,6 +28,7 @@ export interface PackageGroup {
 export const PACKAGE_STATUS_LABELS: Record<PackageStatus, string> = {
   active: "Đang kinh doanh",
   inactive: "Chưa kinh doanh",
-  stopped: "Ngừng kinh doanh",
+  stopped: "Ngưng kinh doanh",
   expired: "Đã kết thúc",
+  unknown: "Chưa xác định",
 };

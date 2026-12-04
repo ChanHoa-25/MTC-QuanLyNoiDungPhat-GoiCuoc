@@ -56,6 +56,7 @@ import CategoryDetailSettings from "../pages/settings/categories/CategoryDetailS
 import RolesSettings from "../pages/settings/roles/RolesSettings";
 import RoleUpdateSettings from "../pages/settings/roles/role/RoleUpdateSettings";
 import RoleDetailSettings from "../pages/settings/roles/role/RoleDetailSettings";
+import UpgradePackageDetail from "../pages/system-user/packages/UpgradePackageDetail/UpgradePackageDetail";
 
 import OrganizationApiDemo from "../pages/OrganizationApiDemo";
 import TwoFactorPage from "../pages/auth/TwoFactorPage";
@@ -379,8 +380,16 @@ export const routes: RouteObject[] = [
                 element: <PackageCreatePage />,
               },
               {
+                path: `${SYSTEM_ROUTES.PACKAGES}/:id/edit`,
+                element: <PackageCreatePage />,
+              },
+              {
                 path: `${SYSTEM_ROUTES.PACKAGES}/:id`,
                 element: <PackageDetail />,
+              },
+              {
+                path: `${SYSTEM_ROUTES.PACKAGES}/upgrade/:id`,
+                element: <UpgradePackageDetail />,
               },
               {
                 path: SYSTEM_ROUTES.REPORTS,
