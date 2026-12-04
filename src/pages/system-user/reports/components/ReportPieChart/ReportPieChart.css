@@ -1,0 +1,54 @@
+.system-report-pie-chart {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.system-report-pie-chart .recharts-wrapper,
+.system-report-pie-chart .recharts-surface {
+  outline: none;
+}
+
+.system-report-pie-chart .recharts-legend-item {
+  margin-bottom: 4px;
+}
+
+.system-report-pie-chart .recharts-legend-item-text {
+  color: #666666 !important;
+}
+
+.system-report-pie-chart__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  padding: 12px;
+  color: #999999;
+  font-size: 14px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.system-report-pie-chart__empty-ring {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 220px;
+  height: 220px;
+  border: 24px solid #e9e9e9;
+  border-radius: 50%;
+  color: #999999;
+  font-size: 24px;
+  font-weight: 600;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1024px) {
+  .system-report-pie-chart__empty-ring {
+    width: 180px;
+    height: 180px;
+  }
+}

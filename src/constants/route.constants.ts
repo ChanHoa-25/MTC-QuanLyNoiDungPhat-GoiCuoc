@@ -48,7 +48,12 @@ export const SYSTEM_ROUTES = {
   NOTIFICATIONS: "/notifications",
   PACKAGES: "/packages",
 
-  REPORTS: ROUTES.REPORTS,
+  REPORTS: "/reports",
+  REPORTS_DEVICES: "/reports/devices",
+  REPORTS_BROADCASTS: "/reports/broadcasts",
+  REPORTS_SOURCES: "/reports/sources",
+  REPORTS_STORAGE: "/reports/storage",
+  REPORTS_REVENUE: "/reports/revenue",
 
   SETTINGS: ROUTES.SETTINGS,
   SETTINGS_CATEGORIES: ROUTES.SETTINGS_CATEGORIES,

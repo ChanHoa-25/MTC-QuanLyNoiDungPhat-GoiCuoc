@@ -81,6 +81,7 @@ import DashboardBroadcastsPage from "../pages/dashboard/details/DashboardBroadca
 import LoginActivityPage from "../pages/account/login-activity/LoginActivityPage";
 
 import LoginActivityDetailPage from "../pages/account/login-activity/LoginActivityDetailPage";
+import SystemReportsPage from "../pages/system-user/reports/ReportsPage";
 function DashboardRoute() {
   const { isSystemUser } = useAuth();
 
@@ -372,6 +373,7 @@ export const routes: RouteObject[] = [
                 path: SYSTEM_ROUTES.PACKAGES,
                 element: <PackagesPage />,
               },
+
               {
                 path: `${SYSTEM_ROUTES.PACKAGES}/create`,
                 element: <PackageCreatePage />,
@@ -379,6 +381,32 @@ export const routes: RouteObject[] = [
               {
                 path: `${SYSTEM_ROUTES.PACKAGES}/:id`,
                 element: <PackageDetail />,
+              },
+              {
+                path: SYSTEM_ROUTES.REPORTS,
+                element: (
+                  <Navigate to={SYSTEM_ROUTES.REPORTS_DEVICES} replace />
+                ),
+              },
+              {
+                path: SYSTEM_ROUTES.REPORTS_DEVICES,
+                element: <SystemReportsPage />,
+              },
+              {
+                path: SYSTEM_ROUTES.REPORTS_BROADCASTS,
+                element: <SystemReportsPage />,
+              },
+              {
+                path: SYSTEM_ROUTES.REPORTS_SOURCES,
+                element: <SystemReportsPage />,
+              },
+              {
+                path: SYSTEM_ROUTES.REPORTS_STORAGE,
+                element: <SystemReportsPage />,
+              },
+              {
+                path: SYSTEM_ROUTES.REPORTS_REVENUE,
+                element: <SystemReportsPage />,
               },
             ],
           },

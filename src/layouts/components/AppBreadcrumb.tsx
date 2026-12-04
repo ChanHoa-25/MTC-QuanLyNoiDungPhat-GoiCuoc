@@ -23,6 +23,7 @@ import { getFacilityBreadcrumbs } from "../../config/breadcrumbs/facilityBreadcr
 import { getSourceBreadcrumbs } from "../../config/breadcrumbs/sourceBreadcrumb";
 import { getOrganizationBreadcrumbs } from "../../config/breadcrumbs/organizationBreadcrumb";
 import { getNotificationBreadcrumbs } from "../../config/breadcrumbs/notificationBreadcrumb";
+import { getSystemReportBreadcrumbs } from "../../config/breadcrumbs/systemReportBreadcrumb";
 
 import "../MainLayout.css";
 
@@ -161,7 +162,8 @@ function AppBreadcrumb() {
   // Breadcrumb riêng theo từng phân hệ
   const customItems = isSystemUser
     ? (getOrganizationBreadcrumbs(pathname, searchParams) ??
-      getNotificationBreadcrumbs(pathname))
+      getNotificationBreadcrumbs(pathname) ??
+      getSystemReportBreadcrumbs(pathname))
     : (getDashboardBreadcrumbs(pathname) ??
       getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
       getSourceBreadcrumbs(pathname) ??

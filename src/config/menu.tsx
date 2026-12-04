@@ -138,6 +138,28 @@ export const systemUserMenu: SidebarMenuEntry[] = [
     key: SYSTEM_ROUTES.REPORTS,
     label: "Báo cáo",
     icon: ChartLine,
+    children: [
+      {
+        key: SYSTEM_ROUTES.REPORTS_DEVICES,
+        label: "Thiết bị theo tổ chức",
+      },
+      {
+        key: SYSTEM_ROUTES.REPORTS_BROADCASTS,
+        label: "Phát bản tin theo tổ chức",
+      },
+      {
+        key: SYSTEM_ROUTES.REPORTS_SOURCES,
+        label: "Phát bản tin theo nguồn tin",
+      },
+      {
+        key: SYSTEM_ROUTES.REPORTS_STORAGE,
+        label: "Dung lượng của các tổ chức",
+      },
+      {
+        key: SYSTEM_ROUTES.REPORTS_REVENUE,
+        label: "Doanh thu của gói cước",
+      },
+    ],
   },
 
   "divider",

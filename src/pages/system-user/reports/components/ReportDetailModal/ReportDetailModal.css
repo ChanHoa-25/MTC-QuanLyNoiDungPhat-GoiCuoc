@@ -1,0 +1,7 @@
+.system-report-detail-modal .ant-descriptions {
+  width: 100%;
+}
+
+.system-report-detail-modal .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
