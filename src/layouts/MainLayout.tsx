@@ -43,6 +43,13 @@ function MainLayoutContent({
   const isDistributorsPage = useMatch(ROUTES.SETTINGS_DISTRIBUTORS) !== null;
 
   const isSystemUser = variant === "system-user";
+  const canViewSystemSettings =
+    !isSystemUser &&
+    !loading &&
+    !error &&
+    Boolean(user?.organizationId) &&
+    !user?.facilityId &&
+    ["ADMINISTRATOR", "Administrator"].includes(user?.role ?? "");
 
   // Quyền xem danh mục lĩnh vực
   const canViewCategories =
@@ -104,6 +111,9 @@ function MainLayoutContent({
           if (child.key === ROUTES.SETTINGS_ROLES) {
             return canManageRoles;
           }
+          if (child.key === ROUTES.SETTINGS_SYSTEM) {
+            return canViewSystemSettings;
+          }
 
           if (child.key === ROUTES.SETTINGS_DISTRIBUTORS) {
             return canViewDistributors;
@@ -122,6 +132,7 @@ function MainLayoutContent({
     canViewCategories,
     canManageRoles,
     canViewDistributors,
+    canViewSystemSettings,
     canViewUserLogs,
   ]);
 

@@ -97,11 +97,22 @@ function ReportsRoute() {
 }
 
 function SettingsRoute() {
-  const { isSystemUser } = useAuth();
+  const { user, isSystemUser } = useAuth();
+
+  if (isSystemUser) {
+    return <Navigate to={ROUTES.SETTINGS_ROLES} replace />;
+  }
+
+  const isOrganizationAdmin =
+    Boolean(user?.organizationId) &&
+    !user?.facilityId &&
+    ["ADMINISTRATOR", "Administrator"].includes(user?.role ?? "");
 
   return (
     <Navigate
-      to={isSystemUser ? ROUTES.SETTINGS_ROLES : ROUTES.SETTINGS_SYSTEM}
+      to={
+        isOrganizationAdmin ? ROUTES.SETTINGS_SYSTEM : ROUTES.SETTINGS_PERSONAL
+      }
       replace
     />
   );
