@@ -50,11 +50,29 @@ function MainLayoutContent({
   // Quyền quản lý vai trò
   const canManageRoles = !loading && !error && hasPermission("ROLES_MANAGE");
 
+  // Quyền xem nhật ký người dùng
+  const canViewUserLogs = !loading && !error && hasPermission("AUDITLOG_VIEW");
+
   // Lọc menu theo quyền của tài khoản
   const menu = useMemo(() => {
-    // Giữ nguyên menu System User
+    // Lọc menu System User
     if (isSystemUser) {
-      return systemUserMenu;
+      return systemUserMenu.map((item) => {
+        if (typeof item === "string" || !item.children) {
+          return item;
+        }
+
+        return {
+          ...item,
+          children: item.children.filter((child) => {
+            if (child.key === ROUTES.SETTINGS_LOGS) {
+              return canViewUserLogs;
+            }
+
+            return true;
+          }),
+        };
+      });
     }
 
     // Lọc menu End User
@@ -80,12 +98,17 @@ function MainLayoutContent({
             return canManageRoles;
           }
 
+          // Nhật ký người dùng
+          if (child.key === ROUTES.SETTINGS_LOGS) {
+            return canViewUserLogs;
+          }
+
           // Giữ nguyên các menu khác
           return true;
         }),
       };
     });
-  }, [isSystemUser, canViewCategories, canManageRoles]);
+  }, [isSystemUser, canViewCategories, canManageRoles, canViewUserLogs]);
 
   const handleCollapse = () => {
     setCollapsed((prev) => !prev);

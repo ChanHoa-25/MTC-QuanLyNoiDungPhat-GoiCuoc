@@ -485,8 +485,13 @@ export const routes: RouteObject[] = [
             element: <DeviceDistributorsSettings />,
           },
           {
-            path: ROUTES.SETTINGS_LOGS,
-            element: <UserLogsSettings />,
+            element: <PermissionRoute permission="AUDITLOG_VIEW" />,
+            children: [
+              {
+                path: ROUTES.SETTINGS_LOGS,
+                element: <UserLogsSettings />,
+              },
+            ],
           },
           {
             path: ROUTES.SETTINGS_NEWS_MODE,
