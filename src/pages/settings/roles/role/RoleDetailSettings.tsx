@@ -13,10 +13,16 @@ import AppSelect from "../../../../components/common/AppSelect";
 
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useActionPanel } from "../../../../contexts/ActionPanelContext";
+import { usePermission } from "../../../../contexts/PermissionContext";
 
 import { rolesApi, type RoleDetail, type Role } from "../../../../api/rolesApi";
 
 import { userApi, type UserDto } from "../../../../api/userApi";
+import { canViewRole, canAssignRole } from "../../../../utils/roleScope";
+import {
+  getAllowedFacilityIds,
+  isUserInScope,
+} from "../../../../utils/userScope";
 
 import "./RoleDetailSettings.css";
 
@@ -33,8 +39,17 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
 
   const { user, isSystemUser } = useAuth();
   const { setActions } = useActionPanel();
+  const { hasPermission } = usePermission();
+
+  const canViewUsers =
+    isSystemUser || hasPermission("USERS_VIEW");
+
+  const canManageUsers =
+    isSystemUser ||
+    (canViewUsers && hasPermission("USERS_MANAGE"));
 
   const organizationId = user?.organizationId;
+  const rootFacilityId = user?.facilityId;
   const currentRoleId = roleId ?? params.id;
 
   const [role, setRole] = useState<RoleDetail | null>(null);
@@ -80,7 +95,6 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
       if (!isSystemUser && !organizationId) {
         throw new Error("Không xác định được tổ chức.");
       }
-
       const roleData = await rolesApi.getRoleById(currentRoleId);
 
       if (requestId !== requestRef.current) return;
@@ -89,14 +103,24 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
         throw new Error("Không tìm thấy vai trò.");
       }
 
-      const canView = isSystemUser
-        ? roleData.organizationId === null
-        : roleData.organizationId === null ||
-          roleData.organizationId === organizationId;
+      const canView = canViewRole(roleData, isSystemUser, organizationId);
 
       if (!canView) {
         throw new Error("Bạn không được truy cập vai trò này.");
       }
+
+      if (!canViewUsers) {
+        setRole(roleData);
+        setCurrentPage(1);
+        return;
+      }
+
+      const allowedFacilityIds =
+        !isSystemUser && organizationId && rootFacilityId
+          ? await getAllowedFacilityIds(organizationId, rootFacilityId)
+          : null;
+
+      if (requestId !== requestRef.current) return;
 
       const query = {
         RoleId: currentRoleId,
@@ -155,9 +179,13 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
       const scopedUsers = Array.from(userMap.values()).filter(
         (item) =>
           item.roleId === roleData.id &&
-          (isSystemUser
-            ? item.organizationId === null
-            : item.organizationId === organizationId),
+          isUserInScope(
+            item,
+            isSystemUser,
+            organizationId,
+            rootFacilityId,
+            allowedFacilityIds,
+          ),
       );
 
       if (requestId !== requestRef.current) return;
@@ -186,7 +214,13 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
         setLoading(false);
       }
     }
-  }, [currentRoleId, isSystemUser, organizationId]);
+  }, [
+    currentRoleId,
+    isSystemUser,
+    organizationId,
+    rootFacilityId,
+    canViewUsers,
+  ]);
 
   useEffect(() => {
     void fetchData();
@@ -199,11 +233,7 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
   const roleOptions = useMemo(
     () =>
       allRoles
-        .filter((item) =>
-          isSystemUser
-            ? item.organizationId === null
-            : item.organizationId === organizationId,
-        )
+        .filter((item) => canAssignRole(item, isSystemUser, organizationId))
         .map((item) => ({
           label: item.roleName,
           value: item.id,
@@ -213,6 +243,8 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
 
   const openEditUser = useCallback(
     (record: UserDto) => {
+      if (!canManageUsers) return;
+
       if (record.id === user?.userId) {
         message.warning(
           "Không thể thay đổi vai trò của tài khoản đang đăng nhập.",
@@ -226,7 +258,7 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
 
       setEditingUser(record);
     },
-    [form, user?.userId],
+    [form, user?.userId, canManageUsers],
   );
 
   const closeEditUser = () => {
@@ -237,7 +269,13 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
   };
 
   const handleSaveUserRole = async () => {
-    if (savingRef.current || !editingUser || loading || loadFailed) {
+    if (
+      !canManageUsers ||
+      savingRef.current ||
+      !editingUser ||
+      loading ||
+      loadFailed
+    ) {
       return;
     }
 
@@ -253,9 +291,11 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
         throw new Error("Vai trò được chọn không hợp lệ.");
       }
 
-      const canAssign = isSystemUser
-        ? selectedRole.organizationId === null
-        : selectedRole.organizationId === organizationId;
+      const canAssign = canAssignRole(
+        selectedRole,
+        isSystemUser,
+        organizationId,
+      );
 
       if (!canAssign) {
         throw new Error("Không thể gán vai trò ngoài phạm vi quản lý.");
@@ -263,9 +303,18 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
 
       const latestUser = await userApi.getById(editingUser.id);
 
-      const canEditUser = isSystemUser
-        ? latestUser.organizationId === null
-        : latestUser.organizationId === organizationId;
+      const allowedFacilityIds =
+        !isSystemUser && organizationId && rootFacilityId
+          ? await getAllowedFacilityIds(organizationId, rootFacilityId)
+          : null;
+
+      const canEditUser = isUserInScope(
+        latestUser,
+        isSystemUser,
+        organizationId,
+        rootFacilityId,
+        allowedFacilityIds,
+      );
 
       if (!canEditUser || latestUser.id === user?.userId) {
         throw new Error("Không được cập nhật tài khoản này.");
@@ -360,6 +409,7 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
                   key: "edit",
                   icon: <SquarePen size={24} color="#F26D21" />,
                   tooltip: "Chỉnh sửa vai trò",
+                  disabled: !canManageUsers,
                   onClick: () => openEditUser(record),
                 },
               ]}
@@ -367,7 +417,13 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
           ),
       },
     ],
-    [currentPage, pageSize, openEditUser, user?.userId],
+    [
+      currentPage,
+      pageSize,
+      openEditUser,
+      user?.userId,
+      canManageUsers,
+    ],
   );
   if (loading) {
     return <div style={{ padding: 24 }}>Đang tải chi tiết vai trò...</div>;
@@ -417,6 +473,7 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
         </div>
       </section>
 
+      {canViewUsers && (
       <section className="role-detail-settings__table">
         <h2 className="role-detail-settings__title">
           Chỉnh sửa vai trò người dùng
@@ -441,9 +498,10 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
           />
         </div>
       </section>
+      )}
 
       <AppModal
-        open={Boolean(editingUser)}
+        open={Boolean(editingUser) && canManageUsers}
         title="Chỉnh sửa vai trò người dùng"
         onCancel={closeEditUser}
         footer={
@@ -462,7 +520,11 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
 
             <AppButton
               variant="primary"
-              disabled={saving || roleOptions.length === 0}
+              disabled={
+                !canManageUsers ||
+                saving ||
+                roleOptions.length === 0
+              }
               onClick={handleSaveUserRole}>
               {saving ? "Đang lưu..." : "Lưu"}
             </AppButton>
@@ -484,7 +546,11 @@ function RoleDetailSettings({ roleId }: RoleDetailSettingsProps) {
                 message: "Vui lòng chọn vai trò",
               },
             ]}>
-            <AppSelect options={roleOptions} width="100%" disabled={saving} />
+            <AppSelect
+              options={roleOptions}
+              width="100%"
+              disabled={!canManageUsers || saving}
+            />
           </Form.Item>
         </AppForm>
       </AppModal>

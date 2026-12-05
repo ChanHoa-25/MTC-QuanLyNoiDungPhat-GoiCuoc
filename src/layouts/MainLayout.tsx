@@ -13,6 +13,7 @@ import { endUserMenu, systemUserMenu } from "../config/menu";
 import type { UserType } from "../config/menu";
 
 import { useAuth } from "../contexts/AuthContext";
+import { usePermission } from "../contexts/PermissionContext";
 import { ROUTES } from "../constants/route.constants";
 import { getCategoryPermissions } from "../utils/categoryPermission";
 
@@ -35,18 +36,28 @@ function MainLayoutContent({
   sidebarFooter,
 }: MainLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
+
   const { actions } = useActionPanel();
   const { user, loading, error } = useAuth();
+  const { hasPermission } = usePermission();
 
   const isSystemUser = variant === "system-user";
 
+  // Quyền xem danh mục lĩnh vực
   const canViewCategories =
     !loading && !error && getCategoryPermissions(user).canView;
+
+  // Quyền quản lý vai trò
+  const canManageRoles = !loading && !error && hasPermission("ROLES_MANAGE");
+
+  // Lọc menu theo quyền của tài khoản
   const menu = useMemo(() => {
+    // Giữ nguyên menu System User
     if (isSystemUser) {
       return systemUserMenu;
     }
 
+    // Lọc menu End User
     return endUserMenu.map((item) => {
       if (
         typeof item === "string" ||
@@ -58,13 +69,23 @@ function MainLayoutContent({
 
       return {
         ...item,
-        children: item.children.filter(
-          (child) =>
-            child.key !== ROUTES.SETTINGS_CATEGORIES || canViewCategories,
-        ),
+        children: item.children.filter((child) => {
+          // Danh mục lĩnh vực
+          if (child.key === ROUTES.SETTINGS_CATEGORIES) {
+            return canViewCategories;
+          }
+
+          // Quản lý vai trò
+          if (child.key === ROUTES.SETTINGS_ROLES) {
+            return canManageRoles;
+          }
+
+          // Giữ nguyên các menu khác
+          return true;
+        }),
       };
     });
-  }, [isSystemUser, canViewCategories]);
+  }, [isSystemUser, canViewCategories, canManageRoles]);
 
   const handleCollapse = () => {
     setCollapsed((prev) => !prev);
@@ -97,7 +118,7 @@ function MainLayoutContent({
         </div>
 
         <Footer className="app-footer">
-          <span className="powered-by">Powered by</span>
+          <span className="powered-by">Powered by </span>
           <span className="brand-name">AltaSoftware</span>
         </Footer>
       </Layout>

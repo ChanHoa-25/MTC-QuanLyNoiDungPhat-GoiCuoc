@@ -6,6 +6,7 @@ import { Plus, SquarePen, Trash2 } from "lucide-react";
 
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useActionPanel } from "../../../../contexts/ActionPanelContext";
+import { usePermission } from "../../../../contexts/PermissionContext";
 
 import AppSelect from "../../../../components/common/AppSelect";
 import AppSearch from "../../../../components/common/AppSearch";
@@ -18,6 +19,11 @@ import type { AppActionPanelItem } from "../../../../components/common/AppAction
 
 import RoleUserModal from "./RoleUserModal";
 import type { RoleUserModalMode } from "./RoleUserModal";
+import { canViewRole, canAssignRole } from "../../../../utils/roleScope";
+import {
+  getAllowedFacilityIds,
+  isUserInScope,
+} from "../../../../utils/userScope";
 
 import type {
   RoleUser,
@@ -39,8 +45,17 @@ const getAssignedStatus = (user: RoleUser): boolean => {
 function RoleUsersSettings() {
   const { isSystemUser, user } = useAuth();
   const { setActions } = useActionPanel();
+  const { hasPermission } = usePermission();
+
+  const canViewUsers =
+    isSystemUser || hasPermission("USERS_VIEW");
+
+  const canManageUsers =
+    isSystemUser ||
+    (canViewUsers && hasPermission("USERS_MANAGE"));
 
   const organizationId = user?.organizationId ?? null;
+  const rootFacilityId = user?.facilityId ?? null;
   const requestRef = useRef(0);
   const savingRef = useRef(false);
   const deletingRef = useRef(false);
@@ -79,6 +94,12 @@ function RoleUsersSettings() {
         setRoles([]);
         return;
       }
+      const allowedFacilityIds =
+        !isSystemUser && organizationId && rootFacilityId
+          ? await getAllowedFacilityIds(organizationId, rootFacilityId)
+          : null;
+
+      if (requestId !== requestRef.current) return;
 
       const query = {
         PageSize: 100,
@@ -119,15 +140,17 @@ function RoleUsersSettings() {
       }
 
       const scopedUsers = Array.from(userMap.values()).filter((item) =>
-        isSystemUser
-          ? item.organizationId === null
-          : item.organizationId === organizationId,
+        isUserInScope(
+          item,
+          isSystemUser,
+          organizationId,
+          rootFacilityId,
+          allowedFacilityIds,
+        ),
       );
 
       const scopedRoles = rolesRes.filter((role) =>
-        isSystemUser
-          ? role.organizationId === null
-          : role.organizationId === organizationId,
+        canViewRole(role, isSystemUser, organizationId),
       );
 
       const mappedUsers: RoleUser[] = scopedUsers
@@ -174,7 +197,7 @@ function RoleUsersSettings() {
         setLoading(false);
       }
     }
-  }, [isSystemUser, organizationId]);
+  }, [isSystemUser, organizationId, rootFacilityId]);
 
   useEffect(() => {
     void fetchData();
@@ -255,18 +278,23 @@ function RoleUsersSettings() {
   };
 
   const openCreateModal = useCallback(() => {
-    if (isSystemUser) return;
+    if (isSystemUser || !canManageUsers) return;
 
     setEditingUser(null);
     setModalMode("create");
     setModalOpen(true);
-  }, [isSystemUser]);
+  }, [isSystemUser, canManageUsers]);
 
-  const openEditModal = useCallback((record: RoleUser) => {
-    setEditingUser(record);
-    setModalMode("edit");
-    setModalOpen(true);
-  }, []);
+  const openEditModal = useCallback(
+    (record: RoleUser) => {
+      if (!canManageUsers) return;
+
+      setEditingUser(record);
+      setModalMode("edit");
+      setModalOpen(true);
+    },
+    [canManageUsers],
+  );
 
   const closeModal = useCallback(() => {
     if (savingRef.current) return;
@@ -276,7 +304,7 @@ function RoleUsersSettings() {
   }, []);
 
   const handleSaveUser = async (values: RoleUserFormValues) => {
-    if (savingRef.current) return;
+    if (!canManageUsers || savingRef.current) return;
 
     savingRef.current = true;
 
@@ -286,7 +314,10 @@ function RoleUsersSettings() {
           role.roleCode === values.role || role.roleName === values.role,
       );
 
-      if (!matchedRole) {
+      if (
+        !matchedRole ||
+        !canAssignRole(matchedRole, isSystemUser, organizationId)
+      ) {
         throw new Error("Vui lòng chọn vai trò hợp lệ.");
       }
 
@@ -314,7 +345,7 @@ function RoleUsersSettings() {
           email: values.email.trim() || null,
           phoneNumber: values.phone.trim() || null,
           organizationId,
-          facilityId: null,
+          facilityId: rootFacilityId,
           roleId,
           isActive: values.status === "active",
         });
@@ -327,10 +358,18 @@ function RoleUsersSettings() {
 
         const latestUser = await userApi.getById(editingUser.rawId);
 
-        const canEditUser = isSystemUser
-          ? latestUser.organizationId === null
-          : Boolean(organizationId) &&
-            latestUser.organizationId === organizationId;
+        const allowedFacilityIds =
+          !isSystemUser && organizationId && rootFacilityId
+            ? await getAllowedFacilityIds(organizationId, rootFacilityId)
+            : null;
+
+        const canEditUser = isUserInScope(
+          latestUser,
+          isSystemUser,
+          organizationId,
+          rootFacilityId,
+          allowedFacilityIds,
+        );
 
         if (!canEditUser) {
           throw new Error("Tài khoản không thuộc phạm vi quản lý.");
@@ -345,11 +384,9 @@ function RoleUsersSettings() {
         }
 
         await userApi.update(latestUser.id, {
-          fullName: isSystemUser ? latestUser.fullName : values.fullName.trim(),
-          email: isSystemUser ? latestUser.email : values.email.trim() || null,
-          phoneNumber: isSystemUser
-            ? latestUser.phoneNumber
-            : values.phone.trim() || null,
+          fullName: latestUser.fullName,
+          email: latestUser.email,
+          phoneNumber: latestUser.phoneNumber,
           organizationId: latestUser.organizationId,
           facilityId: latestUser.facilityId,
           roleId,
@@ -371,24 +408,27 @@ function RoleUsersSettings() {
       await fetchData();
     } catch (err: unknown) {
       message.error(
-        err instanceof Error ? err.message : "Thao tác người dùng thất bại",
+        err instanceof Error
+          ? err.message
+          : "Thao tác người dùng thất bại",
       );
     } finally {
       savingRef.current = false;
     }
   };
-
   const openDeleteModal = useCallback(() => {
+    if (!canManageUsers) return;
+
     if (selectedRowKeys.length === 0) {
-      message.warning("Vui lòng chọn người dùng cần khóa");
+      message.warning("Vui lòng chọn người dùng cần xóa");
       return;
     }
 
     setDeleteModalOpen(true);
-  }, [selectedRowKeys.length]);
+  }, [selectedRowKeys.length, canManageUsers]);
 
   const handleConfirmDelete = async () => {
-    if (deletingRef.current) return;
+    if (!canManageUsers || deletingRef.current) return;
 
     deletingRef.current = true;
 
@@ -400,6 +440,16 @@ function RoleUsersSettings() {
         selectedRowKeys.includes(item.id),
       );
 
+      if (selectedUsers.length === 0) {
+        message.warning("Vui lòng chọn người dùng cần xóa.");
+        return;
+      }
+
+      const allowedFacilityIds =
+        !isSystemUser && organizationId && rootFacilityId
+          ? await getAllowedFacilityIds(organizationId, rootFacilityId)
+          : null;
+
       for (const item of selectedUsers) {
         if (!item.rawId) {
           failedCount++;
@@ -409,26 +459,25 @@ function RoleUsersSettings() {
         try {
           const latestUser = await userApi.getById(item.rawId);
 
-          const canEditUser = isSystemUser
-            ? latestUser.organizationId === null
-            : Boolean(organizationId) &&
-              latestUser.organizationId === organizationId;
+          const canDeleteUser = isUserInScope(
+            latestUser,
+            isSystemUser,
+            organizationId,
+            rootFacilityId,
+            allowedFacilityIds,
+          );
 
           const isCurrentUser =
             latestUser.username.toLowerCase() === user?.username?.toLowerCase();
 
           const isAdmin = latestUser.username.toLowerCase() === "admin";
 
-          if (!canEditUser || isCurrentUser || isAdmin) {
+          if (!canDeleteUser || isCurrentUser || isAdmin) {
             failedCount++;
             continue;
           }
 
-          if (!latestUser.isActive) {
-            continue;
-          }
-
-          await userApi.updateStatus(latestUser.id, false);
+          await userApi.remove(latestUser.id);
 
           successCount++;
         } catch {
@@ -437,24 +486,28 @@ function RoleUsersSettings() {
       }
 
       if (successCount > 0) {
-        message.success(`Đã khóa ${successCount} tài khoản người dùng`);
+        message.success(`Đã xóa ${successCount} tài khoản người dùng.`);
       }
 
       if (failedCount > 0) {
-        message.warning(`Không thể khóa ${failedCount} tài khoản`);
+        message.warning(`Không thể xóa ${failedCount} tài khoản người dùng.`);
       }
-
-      if (successCount === 0 && failedCount === 0) {
-        message.info("Các tài khoản được chọn đã ngưng hoạt động.");
-      }
+    } catch (err: unknown) {
+      message.error(
+        err instanceof Error
+          ? err.message
+          : "Không thể xóa người dùng.",
+      );
     } finally {
       setSelectedRowKeys([]);
       setCurrentPage(1);
       setDeleteModalOpen(false);
 
-      await fetchData();
-
-      deletingRef.current = false;
+      try {
+        await fetchData();
+      } finally {
+        deletingRef.current = false;
+      }
     }
   };
 
@@ -466,6 +519,7 @@ function RoleUsersSettings() {
               key: "add-user",
               icon: <Plus size={24} />,
               tooltip: "Thêm tài khoản quản trị",
+              disabled: !canManageUsers || loading,
               onClick: openCreateModal,
             },
           ]
@@ -473,14 +527,18 @@ function RoleUsersSettings() {
       {
         key: "delete-user",
         icon: <Trash2 size={24} />,
-        tooltip: "Khóa người dùng",
+        tooltip: "Xóa người dùng",
         danger: true,
-        disabled: loading || selectedRowKeys.length === 0,
+        disabled:
+          !canManageUsers ||
+          loading ||
+          selectedRowKeys.length === 0,
         onClick: openDeleteModal,
       },
     ],
     [
       isSystemUser,
+      canManageUsers,
       loading,
       openCreateModal,
       openDeleteModal,
@@ -600,6 +658,7 @@ function RoleUsersSettings() {
               key: "edit",
               icon: <SquarePen size={20} />,
               tooltip: "Cập nhật người dùng",
+              disabled: !canManageUsers,
               onClick: () => openEditModal(record),
             },
           ]}
@@ -608,7 +667,7 @@ function RoleUsersSettings() {
     });
 
     return result;
-  }, [isSystemUser, permissionTab, openEditModal]);
+  }, [isSystemUser, permissionTab, openEditModal, canManageUsers]);
 
   return (
     <section className="role-users-settings">
@@ -713,13 +772,16 @@ function RoleUsersSettings() {
           loading={loading}
           selectable
           rowSelection={{
-            selectedRowKeys,
+            selectedRowKeys: canManageUsers ? selectedRowKeys : [],
             onChange: (keys) => {
+              if (!canManageUsers) return;
+
               setSelectedRowKeys([...keys]);
             },
             preserveSelectedRowKeys: true,
             getCheckboxProps: (record) => ({
               disabled:
+                !canManageUsers ||
                 record.username.toLowerCase() ===
                   user?.username?.toLowerCase() ||
                 record.username.toLowerCase() === "admin",
@@ -740,7 +802,7 @@ function RoleUsersSettings() {
       </div>
 
       <RoleUserModal
-        open={modalOpen}
+        open={modalOpen && canManageUsers}
         mode={modalMode}
         user={editingUser}
         existingUsers={users}
@@ -751,14 +813,14 @@ function RoleUsersSettings() {
       />
 
       <AppConfirmModal
-        open={deleteModalOpen}
+        open={deleteModalOpen && canManageUsers}
         type="delete"
-        title="Xác nhận khóa người dùng"
+        title="Xác nhận xóa người dùng"
         description={
           <>
-            Các tài khoản người dùng được chọn sẽ bị khóa hoạt động.
+            Các tài khoản người dùng được chọn sẽ bị xóa.
             <br />
-            Tiếp tục khóa hay Hủy bỏ?
+            Bạn có chắc chắn muốn tiếp tục?
           </>
         }
         confirmText="Tiếp tục"

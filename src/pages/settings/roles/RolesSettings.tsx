@@ -4,6 +4,7 @@ import type { ColumnsType } from "antd/es/table";
 import { message } from "antd";
 import { Info, Plus, SquarePen, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { usePermission } from "../../../contexts/PermissionContext";
 
 import { ROUTES } from "../../../constants/route.constants";
 
@@ -18,6 +19,7 @@ import type { AppActionPanelItem } from "../../../components/common/AppActionPan
 
 import type { Role } from "../types/roles.types";
 import { rolesApi } from "../../../api/rolesApi";
+import { canViewRole } from "../../../utils/roleScope";
 
 import RoleUsersSettings from "./user/RoleUsersSettings";
 
@@ -25,14 +27,20 @@ import "./RolesSettings.css";
 
 type RoleTab = "roles" | "users";
 
-const roleTabs = [
-  { key: "roles", label: "Danh sách vai trò" },
-  { key: "users", label: "Người dùng" },
-];
-
 function RolesSettings() {
   const { user, isSystemUser } = useAuth();
   const { setActions } = useActionPanel();
+  const { hasPermission } = usePermission();
+
+  const canViewUsers = isSystemUser || hasPermission("USERS_VIEW");
+
+  const roleTabs = useMemo(
+    () => [
+      { key: "roles", label: "Danh sách vai trò" },
+      ...(canViewUsers ? [{ key: "users", label: "Người dùng" }] : []),
+    ],
+    [canViewUsers],
+  );
 
   const navigate = useNavigate();
   const rolesBasePath = ROUTES.SETTINGS_ROLES;
@@ -40,6 +48,11 @@ function RolesSettings() {
   const organizationId = user?.organizationId;
 
   const [activeTab, setActiveTab] = useState<RoleTab>("roles");
+  useEffect(() => {
+    if (!canViewUsers && activeTab === "users") {
+      setActiveTab("roles");
+    }
+  }, [canViewUsers, activeTab]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -73,10 +86,7 @@ function RolesSettings() {
         }
 
         const scopedRoles = data.filter((item) =>
-          isSystemUser
-            ? item.organizationId === null
-            : item.organizationId === null ||
-              item.organizationId === organizationId,
+          canViewRole(item, isSystemUser, organizationId),
         );
 
         const mapped: Role[] = scopedRoles.map((item) => ({
@@ -179,17 +189,6 @@ function RolesSettings() {
   const columns = useMemo<ColumnsType<Role>>(() => {
     const result: ColumnsType<Role> = [];
 
-    if (!isSystemUser) {
-      result.push({
-        title: "STT",
-        key: "stt",
-        width: 70,
-        align: "center",
-        render: (_value, _record, index) =>
-          (currentPage - 1) * pageSize + index + 1,
-      });
-    }
-
     result.push(
       {
         title: "Tên vai trò",
@@ -260,6 +259,10 @@ function RolesSettings() {
         items={roleTabs}
         activeKey={activeTab}
         onChange={(key) => {
+          if (key === "users" && !canViewUsers) {
+            return;
+          }
+
           setActiveTab(key as RoleTab);
           setSelectedRowKeys([]);
         }}
@@ -316,9 +319,9 @@ function RolesSettings() {
             />
           </div>
         </section>
-      ) : (
+      ) : canViewUsers ? (
         <RoleUsersSettings />
-      )}
+      ) : null}
     </div>
   );
 }

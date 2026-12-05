@@ -8,6 +8,7 @@ import AppInput from "../../../../components/common/AppInput";
 
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useActionPanel } from "../../../../contexts/ActionPanelContext";
+import { usePermission } from "../../../../contexts/PermissionContext";
 
 import type { AppActionPanelItem } from "../../../../components/common/AppActionPanel";
 
@@ -18,6 +19,7 @@ import {
 } from "../../../../api/rolesApi";
 
 import { ROUTES } from "../../../../constants/route.constants";
+import { canEditRole } from "../../../../utils/roleScope";
 
 import "./RoleUpdateSettings.css";
 
@@ -52,6 +54,10 @@ function RoleUpdateSettings({
 
   const { user, isSystemUser } = useAuth();
   const { setActions } = useActionPanel();
+  const { hasPermission } = usePermission();
+
+  const canManageRoles =
+    isSystemUser || hasPermission("ROLES_MANAGE");
 
   const [form] = Form.useForm<RoleFormValues>();
 
@@ -88,6 +94,10 @@ function RoleUpdateSettings({
       form.resetFields();
 
       try {
+        if (!canManageRoles) {
+          return;
+        }
+
         if (!isSystemUser && !organizationId) {
           throw new Error("Không xác định được tổ chức.");
         }
@@ -110,11 +120,7 @@ function RoleUpdateSettings({
           if (!roleData) {
             throw new Error("Không tìm thấy vai trò.");
           }
-
-          const canEdit = isSystemUser
-            ? roleData.organizationId === null
-            : roleData.organizationId === organizationId;
-
+          const canEdit = canEditRole(roleData, isSystemUser, organizationId);
           if (!canEdit) {
             throw new Error("Bạn không được chỉnh sửa vai trò này.");
           }
@@ -171,7 +177,14 @@ function RoleUpdateSettings({
     return () => {
       active = false;
     };
-  }, [currentRoleId, isCreate, isSystemUser, organizationId, form]);
+  }, [
+    currentRoleId,
+    isCreate,
+    isSystemUser,
+    organizationId,
+    form,
+    canManageRoles,
+  ]);
 
   const permissionGroups = useMemo<RolePermissionGroup[]>(() => {
     const map = new Map<string, RolePermissionGroup>();
@@ -215,6 +228,7 @@ function RoleUpdateSettings({
 
   const handleSave = useCallback(async () => {
     if (
+      !canManageRoles ||
       savingRef.current ||
       loading ||
       loadFailed ||
@@ -275,9 +289,7 @@ function RoleUpdateSettings({
           throw new Error("Không tìm thấy vai trò.");
         }
 
-        const canEdit = isSystemUser
-          ? role.organizationId === null
-          : role.organizationId === organizationId;
+        const canEdit = canEditRole(role, isSystemUser, organizationId);
 
         if (!canEdit) {
           throw new Error("Bạn không được chỉnh sửa vai trò này.");
@@ -337,6 +349,7 @@ function RoleUpdateSettings({
     loadFailed,
     onSaved,
     navigate,
+    canManageRoles,
   ]);
 
   const actions = useMemo<AppActionPanelItem[]>(
@@ -346,7 +359,11 @@ function RoleUpdateSettings({
         icon: <Check size={24} color="#52C41A" />,
         tooltip: saving ? "Đang lưu" : "Lưu thay đổi",
         disabled:
-          loading || loadFailed || saving || allPermissions.length === 0,
+          !canManageRoles ||
+          loading ||
+          loadFailed ||
+          saving ||
+          allPermissions.length === 0,
         onClick: handleSave,
       },
       {
@@ -362,6 +379,7 @@ function RoleUpdateSettings({
       loadFailed,
       saving,
       allPermissions.length,
+      canManageRoles,
       handleSave,
       handleCancel,
     ],
@@ -376,7 +394,7 @@ function RoleUpdateSettings({
   }, [actions, setActions]);
 
   const togglePermission = (permissionId: string, checked: boolean) => {
-    if (saving) return;
+    if (!canManageRoles || saving) return;
 
     setSelectedPermissions((previous) =>
       checked
@@ -386,7 +404,7 @@ function RoleUpdateSettings({
   };
 
   const toggleGroup = (group: RolePermissionGroup, checked: boolean) => {
-    if (saving) return;
+    if (!canManageRoles || saving) return;
 
     const groupIds = group.permissions.map((permission) => permission.id);
 
@@ -396,6 +414,14 @@ function RoleUpdateSettings({
         : previous.filter((id) => !groupIds.includes(id)),
     );
   };
+
+  if (!canManageRoles) {
+    return (
+      <div style={{ padding: 24 }}>
+        Bạn không có quyền quản lý vai trò.
+      </div>
+    );
+  }
 
   if (loading) {
     return <div style={{ padding: 24 }}>Đang tải thông tin vai trò...</div>;
@@ -416,7 +442,11 @@ function RoleUpdateSettings({
     );
   }
 
-  const informationDisabled = !isCreate || saving || createdRoleId !== null;
+  const informationDisabled =
+    !canManageRoles ||
+    !isCreate ||
+    saving ||
+    createdRoleId !== null;
 
   return (
     <div className="role-update-settings">
@@ -548,7 +578,7 @@ function RoleUpdateSettings({
                     <Checkbox
                       checked={allChecked}
                       indeterminate={indeterminate}
-                      disabled={saving}
+                      disabled={!canManageRoles || saving}
                       onChange={(event) =>
                         toggleGroup(group, event.target.checked)
                       }>
@@ -559,7 +589,7 @@ function RoleUpdateSettings({
                       <Checkbox
                         key={permission.id}
                         checked={selectedPermissions.includes(permission.id)}
-                        disabled={saving}
+                        disabled={!canManageRoles || saving}
                         onChange={(event) =>
                           togglePermission(permission.id, event.target.checked)
                         }>

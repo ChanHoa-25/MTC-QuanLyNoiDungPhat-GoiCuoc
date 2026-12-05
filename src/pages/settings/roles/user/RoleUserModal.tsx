@@ -67,13 +67,23 @@ function RoleUserModal({
   const [form] = Form.useForm<RoleUserFormValues>();
   const [saving, setSaving] = useState(false);
 
+  const [usernameReadOnly, setUsernameReadOnly] = useState(true);
+  const [passwordReadOnly, setPasswordReadOnly] = useState(true);
+
   const savingRef = useRef(false);
 
   const isEdit = mode === "edit";
   const isSystemEdit = isSystemUser && isEdit;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setUsernameReadOnly(true);
+      setPasswordReadOnly(true);
+      return;
+    }
+
+    setUsernameReadOnly(true);
+    setPasswordReadOnly(true);
 
     form.resetFields();
 
@@ -97,6 +107,13 @@ function RoleUserModal({
       });
     } else {
       form.setFieldsValue({
+        username: "",
+        password: "",
+        fullName: "",
+        identityNumber: "",
+        phone: "",
+        email: "",
+        role: undefined,
         status: "active",
         timezone: "Asia/Ho_Chi_Minh",
       });
@@ -211,6 +228,9 @@ function RoleUserModal({
             width="100%"
             disabled={isEdit}
             placeholder="Nhập tên đăng nhập"
+            autoComplete="off"
+            readOnly={!isEdit && usernameReadOnly}
+            onFocus={() => setUsernameReadOnly(false)}
           />
         </Form.Item>
 
@@ -232,6 +252,9 @@ function RoleUserModal({
               type="password"
               width="100%"
               placeholder="Nhập mật khẩu"
+              autoComplete="new-password"
+              readOnly={passwordReadOnly}
+              onFocus={() => setPasswordReadOnly(false)}
             />
           </Form.Item>
         )}

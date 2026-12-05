@@ -1,5 +1,5 @@
 import type { RouteObject } from "react-router-dom";
-import { Navigate } from "react-router-dom";
+import { Navigate, Outlet } from "react-router-dom";
 import ProtectedRoute from "../app/ProtectedRoute";
 import CategoryPermissionRoute from "../app/CategoryPermissionRoute";
 
@@ -107,6 +107,15 @@ function SettingsRoute() {
   );
 }
 
+function RolesAccessRoute() {
+  const { isSystemUser } = useAuth();
+
+  if (isSystemUser) {
+    return <Outlet />;
+  }
+
+  return <PermissionRoute permission="ROLES_MANAGE" />;
+}
 export const routes: RouteObject[] = [
   // Auth
   {
@@ -449,21 +458,27 @@ export const routes: RouteObject[] = [
               },
             ],
           },
+          // Quản lý vai trò - Kiểm tra quyền truy cập
           {
-            path: ROUTES.SETTINGS_ROLES,
-            element: <RolesSettings />,
-          },
-          {
-            path: `${ROUTES.SETTINGS_ROLES}/create`,
-            element: <RoleUpdateSettings />,
-          },
-          {
-            path: `${ROUTES.SETTINGS_ROLES}/:id/edit`,
-            element: <RoleUpdateSettings />,
-          },
-          {
-            path: `${ROUTES.SETTINGS_ROLES}/:id`,
-            element: <RoleDetailSettings />,
+            element: <RolesAccessRoute />,
+            children: [
+              {
+                path: ROUTES.SETTINGS_ROLES,
+                element: <RolesSettings />,
+              },
+              {
+                path: `${ROUTES.SETTINGS_ROLES}/create`,
+                element: <RoleUpdateSettings />,
+              },
+              {
+                path: `${ROUTES.SETTINGS_ROLES}/:id/edit`,
+                element: <RoleUpdateSettings />,
+              },
+              {
+                path: `${ROUTES.SETTINGS_ROLES}/:id`,
+                element: <RoleDetailSettings />,
+              },
+            ],
           },
           {
             path: ROUTES.SETTINGS_DISTRIBUTORS,
