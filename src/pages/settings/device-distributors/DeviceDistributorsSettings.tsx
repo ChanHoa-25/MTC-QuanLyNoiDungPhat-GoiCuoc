@@ -1,213 +1,460 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Key } from "react";
-import type { ColumnsType } from "antd/es/table";
 import { message } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import axios from "axios";
 import { Plus, SquarePen, Trash2 } from "lucide-react";
 
-// Common components
-import AppTable from "../../../components/common/AppTable";
-import AppSearch from "../../../components/common/AppSearch";
-import AppTableActions from "../../../components/common/AppTableActions";
-import AppConfirmModal from "../../../components/common/AppConfirmModal";
-
-// ActionPanel
-import { useActionPanel } from "../../../contexts/ActionPanelContext";
+import { deviceVendorApi } from "../../../api/deviceVendorApi";
 import type { AppActionPanelItem } from "../../../components/common/AppActionPanel";
+import AppConfirmModal from "../../../components/common/AppConfirmModal";
+import AppSearch from "../../../components/common/AppSearch";
+import AppTable from "../../../components/common/AppTable";
+import AppTableActions from "../../../components/common/AppTableActions";
+import { useActionPanel } from "../../../contexts/ActionPanelContext";
+import { useAuth } from "../../../contexts/AuthContext";
+import type { ApiResponse } from "../../../types/api.types";
+import type { DeviceVendor } from "../../../types/deviceVendor.types";
+import { authStorage } from "../../../utils/authStorage";
 
-// Modal thêm / sửa
+import type { DeviceDistributor } from "../types/deviceDistributors.types";
 import DeviceDistributorModal from "./DeviceDistributorModal";
 import type { DeviceDistributorFormValues } from "./DeviceDistributorModal";
 
-// Types & API
-import type { DeviceDistributor } from "../types/deviceDistributors.types";
-import { deviceVendorApi } from "../../../api/deviceVendorApi";
-
-// CSS
 import "./DeviceDistributorsSettings.css";
+
+type DistributorRow = DeviceDistributorFormValues &
+  Pick<DeviceDistributor, "id"> & {
+    vendor: DeviceVendor;
+  };
+
+function getApiError(error: unknown, fallback: string): string {
+  if (!axios.isAxiosError<ApiResponse<unknown>>(error)) {
+    return error instanceof Error ? error.message : fallback;
+  }
+
+  const data = error.response?.data;
+  const errors = data?.errors;
+  const details = Array.isArray(errors)
+    ? errors
+        .filter((item): item is string => typeof item === "string")
+        .join(". ")
+    : "";
+
+  return details || data?.message || fallback;
+}
 
 function DeviceDistributorsSettings() {
   const { setActions } = useActionPanel();
+  const { user } = useAuth();
+  const organizationId = user?.organizationId;
+  const canManage =
+    Boolean(organizationId) &&
+    ["ADMINISTRATOR", "Administrator", "IT"].includes(user?.role ?? "");
 
-  // =========================
-  // DATA
-  // =========================
+  const [distributors, setDistributors] = useState<DistributorRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [keyword, setKeyword] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
 
-  const [distributors, setDistributors] = useState<DeviceDistributor[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const requestVersion = useRef(0);
+  const deletingRef = useRef(false);
+  const savingRef = useRef(false);
 
-  // Nạp danh sách nhà phân phối từ API
-  const fetchDistributors = useCallback(async () => {
-    try {
-      setLoading(true);
-      const data = await deviceVendorApi.getAll();
-      const mapped: DeviceDistributor[] = (data || []).map((item) => ({
-        id: item.id,
-        code: item.vendorCode,
-        name: item.vendorName,
-        description: item.address || item.website || "",
-      }));
-      setDistributors(mapped);
-    } catch (err: unknown) {
-      console.error("Lỗi khi tải danh sách nhà phân phối:", err);
-      message.error("Không thể tải danh sách nhà phân phối");
-      setDistributors([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [deleting, setDeleting] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<"create" | "edit">("create");
+  const [editingDistributor, setEditingDistributor] =
+    useState<DistributorRow | null>(null);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+
+  const canEdit = useCallback(
+    ({ vendor }: DistributorRow) =>
+      canManage &&
+      vendor.organizationId === organizationId &&
+      !vendor.isDefault,
+    [canManage, organizationId],
+  );
+
+  const fetchDistributors = useCallback(
+    async (preserveRowsOnError = false) => {
+      const version = ++requestVersion.current;
+
+      if (!canManage || !organizationId) {
+        setDistributors([]);
+        setSelectedRowKeys([]);
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        const data = await deviceVendorApi.getAll({ organizationId });
+
+        if (version !== requestVersion.current) return;
+
+        const rows: DistributorRow[] = data
+          .filter(
+            (item) =>
+              item.organizationId === null ||
+              item.organizationId === organizationId,
+          )
+          .map((item) => ({
+            id: item.id,
+            code: item.vendorCode,
+            name: item.vendorName,
+            vendor: item,
+          }));
+
+        const selectableIds = new Set<Key>(
+          rows
+            .filter(
+              ({ vendor }) =>
+                vendor.organizationId === organizationId && !vendor.isDefault,
+            )
+            .map((row) => row.id),
+        );
+
+        setDistributors(rows);
+        setSelectedRowKeys((keys) =>
+          keys.filter((key) => selectableIds.has(key)),
+        );
+      } catch (error) {
+        if (version !== requestVersion.current) return;
+
+        message.error(
+          getApiError(error, "Không thể tải danh sách nhà phân phối"),
+        );
+
+        if (!preserveRowsOnError) {
+          setDistributors([]);
+          setSelectedRowKeys([]);
+        }
+      } finally {
+        if (version === requestVersion.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [canManage, organizationId],
+  );
 
   useEffect(() => {
-    fetchDistributors();
+    void fetchDistributors();
+
+    return () => {
+      requestVersion.current += 1;
+    };
   }, [fetchDistributors]);
 
-  // =========================
-  // SEARCH
-  // =========================
-
-  const [keyword, setKeyword] = useState("");
-
   const filteredDistributors = useMemo(() => {
-    const search = keyword.trim().toLowerCase();
+    if (!canManage) return [];
 
-    if (!search) {
-      return distributors;
-    }
+    const search = keyword.trim().toLowerCase();
+    if (!search) return distributors;
 
     return distributors.filter((item) =>
-      [item.code, item.name, item.description].some((value) =>
+      [item.code, item.name].some((value) =>
         value.toLowerCase().includes(search),
       ),
     );
-  }, [distributors, keyword]);
-
-  // =========================
-  // PAGINATION
-  // =========================
-
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-
-  // =========================
-  // ROW SELECTION
-  // =========================
-
-  const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
+  }, [canManage, distributors, keyword]);
 
   const handleSelectionChange = (keys: Key[]) => {
-    setSelectedRowKeys(keys);
+    if (!canManage || loading || savingRef.current || deletingRef.current) {
+      return;
+    }
+
+    const allowedKeys = keys.filter((key) =>
+      distributors.some((item) => item.id === key && canEdit(item)),
+    );
+
+    setSelectedRowKeys(allowedKeys);
   };
 
-  // =========================
-  // CREATE / EDIT MODAL
-  // =========================
-
-  const [modalOpen, setModalOpen] = useState(false);
-
-  const [modalMode, setModalMode] = useState<"create" | "edit">("create");
-
-  const [editingDistributor, setEditingDistributor] =
-    useState<DeviceDistributor | null>(null);
-
   const openCreateModal = useCallback(() => {
+    if (!canManage || loading || savingRef.current || deletingRef.current) {
+      return;
+    }
+
     setEditingDistributor(null);
     setModalMode("create");
     setModalOpen(true);
-  }, []);
+  }, [canManage, loading]);
 
-  const openEditModal = useCallback((distributor: DeviceDistributor) => {
-    setEditingDistributor(distributor);
-    setModalMode("edit");
-    setModalOpen(true);
-  }, []);
+  const openEditModal = useCallback(
+    (distributor: DistributorRow) => {
+      if (
+        !canEdit(distributor) ||
+        loading ||
+        savingRef.current ||
+        deletingRef.current
+      ) {
+        return;
+      }
+
+      setEditingDistributor(distributor);
+      setModalMode("edit");
+      setModalOpen(true);
+    },
+    [canEdit, loading],
+  );
 
   const closeModal = useCallback(() => {
+    if (savingRef.current) return;
+
     setModalOpen(false);
     setEditingDistributor(null);
   }, []);
 
-  const handleSaveDistributor = async (values: DeviceDistributorFormValues) => {
+  const handleSaveDistributor = async (
+    values: DeviceDistributorFormValues,
+  ): Promise<void> => {
+    if (
+      !modalOpen ||
+      !canManage ||
+      !organizationId ||
+      loading ||
+      deletingRef.current ||
+      savingRef.current
+    ) {
+      message.warning("Không thể thực hiện thao tác lúc này.");
+      return;
+    }
+
+    if (
+      modalMode === "edit" &&
+      (!editingDistributor || !canEdit(editingDistributor))
+    ) {
+      message.warning("Bạn không có quyền chỉnh sửa nhà phân phối này.");
+      throw new Error("Nhà phân phối không được phép chỉnh sửa.");
+    }
+
+    const sessionVersion = authStorage.getSessionVersion();
+
+    savingRef.current = true;
+    setSaving(true);
+
     try {
       if (modalMode === "create") {
         await deviceVendorApi.create({
-          vendorCode: values.code,
-          vendorName: values.name,
-          address: values.description,
+          organizationId,
+          vendorCode: values.code.trim(),
+          vendorName: values.name.trim(),
         });
 
+        if (authStorage.getSessionVersion() !== sessionVersion) return;
+
         message.success("Thêm nhà phân phối thành công");
-      } else if (modalMode === "edit" && editingDistributor) {
-        await deviceVendorApi.update(String(editingDistributor.id), {
-          vendorCode: values.code,
-          vendorName: values.name,
-          address: values.description,
+      } else if (editingDistributor) {
+        const vendor = await deviceVendorApi.getById(
+          editingDistributor.vendor.id,
+        );
+
+        if (authStorage.getSessionVersion() !== sessionVersion) return;
+
+        if (
+          vendor.id !== editingDistributor.vendor.id ||
+          vendor.organizationId !== organizationId ||
+          vendor.isDefault
+        ) {
+          throw new Error(
+            "Nhà phân phối không còn thuộc phạm vi được chỉnh sửa hoặc đã trở thành bản ghi mặc định.",
+          );
+        }
+
+        await deviceVendorApi.update(vendor.id, {
+          organizationId: vendor.organizationId,
+          vendorCode: values.code.trim(),
+          vendorName: values.name.trim(),
+          contactEmail: vendor.contactEmail,
+          contactPhone: vendor.contactPhone,
+          website: vendor.website,
+          address: vendor.address,
+          isDefault: vendor.isDefault,
         });
+
+        if (authStorage.getSessionVersion() !== sessionVersion) return;
 
         message.success("Cập nhật nhà phân phối thành công");
       }
 
-      closeModal();
-      fetchDistributors();
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Thao tác nhà phân phối thất bại";
-      message.error(msg);
+      setModalOpen(false);
+      setEditingDistributor(null);
+      await fetchDistributors(true);
+    } catch (error) {
+      if (authStorage.getSessionVersion() === sessionVersion) {
+        message.error(getApiError(error, "Thao tác nhà phân phối thất bại"));
+      }
+
+      throw error;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
-  // =========================
-  // DELETE
-  // =========================
-
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-
   const openDeleteModal = useCallback(() => {
+    if (!canManage || loading || savingRef.current || deletingRef.current) {
+      return;
+    }
+
+    const selected = distributors.filter((item) =>
+      selectedRowKeys.includes(item.id),
+    );
+
     if (selectedRowKeys.length === 0) {
       message.warning("Vui lòng chọn nhà phân phối cần xóa");
       return;
     }
 
+    if (
+      selected.length !== selectedRowKeys.length ||
+      selected.some((item) => !canEdit(item))
+    ) {
+      message.warning("Danh sách đã chọn có nhà phân phối không thể xóa.");
+      return;
+    }
+
     setDeleteModalOpen(true);
-  }, [selectedRowKeys.length]);
+  }, [canManage, loading, distributors, selectedRowKeys, canEdit]);
 
   const handleConfirmDelete = async () => {
+    if (
+      !deleteModalOpen ||
+      !canManage ||
+      !organizationId ||
+      loading ||
+      savingRef.current ||
+      deletingRef.current
+    ) {
+      return;
+    }
+
+    const selected = distributors.filter((item) =>
+      selectedRowKeys.includes(item.id),
+    );
+
+    if (selectedRowKeys.length === 0) return;
+
+    if (
+      selected.length !== selectedRowKeys.length ||
+      selected.some((item) => !canEdit(item))
+    ) {
+      message.warning("Danh sách đã chọn có nhà phân phối không thể xóa.");
+      return;
+    }
+
+    const sessionVersion = authStorage.getSessionVersion();
+    const deletedIds = new Set<Key>();
+    const failedIds: Key[] = [];
+    let firstError = "";
+
+    deletingRef.current = true;
+    setDeleting(true);
+
     try {
-      for (const id of selectedRowKeys) {
-        await deviceVendorApi.delete(String(id));
+      for (const item of selected) {
+        if (authStorage.getSessionVersion() !== sessionVersion) return;
+
+        try {
+          const vendor = await deviceVendorApi.getById(item.vendor.id);
+
+          if (authStorage.getSessionVersion() !== sessionVersion) return;
+
+          if (
+            vendor.id !== item.vendor.id ||
+            vendor.organizationId !== organizationId ||
+            vendor.isDefault
+          ) {
+            throw new Error(
+              `Nhà phân phối ${item.code} không còn thuộc phạm vi được xóa.`,
+            );
+          }
+
+          await deviceVendorApi.delete(vendor.id);
+
+          if (authStorage.getSessionVersion() !== sessionVersion) return;
+
+          deletedIds.add(item.id);
+        } catch (error) {
+          if (authStorage.getSessionVersion() !== sessionVersion) return;
+
+          failedIds.push(item.id);
+          if (!firstError) {
+            firstError = getApiError(error, "Không thể xóa nhà phân phối.");
+          }
+        }
       }
 
-      message.success("Xóa nhà phân phối thành công");
-      setSelectedRowKeys([]);
+      if (authStorage.getSessionVersion() !== sessionVersion) return;
+
+      setDistributors((rows) => rows.filter((row) => !deletedIds.has(row.id)));
+      setSelectedRowKeys(failedIds);
       setCurrentPage(1);
       setDeleteModalOpen(false);
-      fetchDistributors();
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Xóa nhà phân phối thất bại";
-      message.error(msg);
+
+      if (failedIds.length > 0) {
+        const result =
+          `Đã xóa ${deletedIds.size}/${selected.length} nhà phân phối. ` +
+          firstError;
+
+        if (deletedIds.size > 0) {
+          message.warning(result);
+        } else {
+          message.error(result);
+        }
+      } else {
+        message.success(`Đã xóa ${deletedIds.size} nhà phân phối`);
+      }
+
+      await fetchDistributors(true);
+    } catch (error) {
+      if (authStorage.getSessionVersion() === sessionVersion) {
+        message.error(
+          getApiError(error, "Không thể hoàn tất thao tác xóa nhà phân phối"),
+        );
+
+        await fetchDistributors(true);
+      }
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
     }
   };
 
-  // =========================
-  // ACTION PANEL
-  // =========================
+  const actions = useMemo<AppActionPanelItem[]>(() => {
+    if (!canManage) return [];
 
-  const actions = useMemo<AppActionPanelItem[]>(
-    () => [
+    return [
       {
         key: "add-distributor",
         icon: <Plus size={24} />,
         tooltip: "Thêm nhà phân phối",
         onClick: openCreateModal,
+        disabled: loading || deleting || saving,
       },
       {
         key: "delete-distributor",
         icon: <Trash2 size={24} color="#F26D21" />,
         tooltip: "Xóa nhà phân phối",
         onClick: openDeleteModal,
+        disabled: loading || deleting || saving || selectedRowKeys.length === 0,
       },
-    ],
-    [openCreateModal, openDeleteModal],
-  );
+    ];
+  }, [
+    canManage,
+    loading,
+    deleting,
+    saving,
+    selectedRowKeys.length,
+    openCreateModal,
+    openDeleteModal,
+  ]);
 
   useEffect(() => {
     setActions(actions);
@@ -219,11 +466,7 @@ function DeviceDistributorsSettings() {
     };
   }, [setActions]);
 
-  // =========================
-  // TABLE COLUMNS
-  // =========================
-
-  const columns = useMemo<ColumnsType<DeviceDistributor>>(
+  const columns = useMemo<ColumnsType<DistributorRow>>(
     () => [
       {
         title: "STT",
@@ -247,7 +490,6 @@ function DeviceDistributorsSettings() {
       },
       {
         title: "Mô tả",
-        dataIndex: "description",
         key: "description",
       },
       {
@@ -263,18 +505,15 @@ function DeviceDistributorsSettings() {
                 icon: <SquarePen size={24} color="#F26D21" />,
                 tooltip: "Chỉnh sửa",
                 onClick: () => openEditModal(record),
+                disabled: deleting || loading || saving || !canEdit(record),
               },
             ]}
           />
         ),
       },
     ],
-    [currentPage, pageSize, openEditModal],
+    [currentPage, pageSize, canEdit, deleting, loading, saving, openEditModal],
   );
-
-  // =========================
-  // RENDER
-  // =========================
 
   return (
     <div className="device-distributors-settings">
@@ -282,10 +521,9 @@ function DeviceDistributorsSettings() {
         Nhà phân phối thiết bị
       </h2>
 
-      {/* Tìm kiếm */}
-      <div className="device-distributors-settings__search">
+      <div className="device-distributors-settings__filter">
         <AppSearch
-          placeholder="Tìm kiếm theo mã, tên, mô tả"
+          placeholder="Tìm kiếm theo mã, tên"
           width={320}
           value={keyword}
           onChange={(value) => {
@@ -295,18 +533,23 @@ function DeviceDistributorsSettings() {
         />
       </div>
 
-      {/* Bảng dữ liệu */}
       <div className="device-distributors-settings__table">
-        <AppTable<DeviceDistributor>
+        <AppTable<DistributorRow>
           columns={columns}
           dataSource={filteredDistributors}
           rowKey="id"
           loading={loading}
-          selectable
-          rowSelection={{
-            selectedRowKeys,
-            onChange: handleSelectionChange,
-          }}
+          rowSelection={
+            canManage
+              ? {
+                  selectedRowKeys,
+                  onChange: handleSelectionChange,
+                  getCheckboxProps: (record) => ({
+                    disabled: loading || saving || deleting || !canEdit(record),
+                  }),
+                }
+              : undefined
+          }
           pagination={{
             current: currentPage,
             pageSize,
@@ -319,7 +562,6 @@ function DeviceDistributorsSettings() {
         />
       </div>
 
-      {/* Modal Thêm / Sửa */}
       <DeviceDistributorModal
         open={modalOpen}
         mode={modalMode}
@@ -329,15 +571,26 @@ function DeviceDistributorsSettings() {
         onCancel={closeModal}
       />
 
-      {/* Modal Xác nhận Xóa */}
       <AppConfirmModal
         open={deleteModalOpen}
+        type="delete"
         title="Xác nhận xóa"
         description={`Bạn có chắc chắn muốn xóa ${selectedRowKeys.length} nhà phân phối đã chọn không?`}
         confirmText="Xóa"
         cancelText="Hủy"
+        confirmLoading={deleting}
+        confirmDisabled={
+          !canManage ||
+          loading ||
+          saving ||
+          deleting ||
+          selectedRowKeys.length === 0
+        }
         onConfirm={handleConfirmDelete}
-        onCancel={() => setDeleteModalOpen(false)}
+        onCancel={() => {
+          if (deletingRef.current) return;
+          setDeleteModalOpen(false);
+        }}
       />
     </div>
   );

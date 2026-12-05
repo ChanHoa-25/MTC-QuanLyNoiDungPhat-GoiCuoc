@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Form } from "antd";
 
 import AppModal from "../../../components/common/AppModal";
@@ -11,14 +11,20 @@ import type { DeviceDistributor } from "../types/deviceDistributors.types";
 
 import "./DeviceDistributorModal.css";
 
-export type DeviceDistributorFormValues = Omit<DeviceDistributor, "id">;
+export type DeviceDistributorFormValues = Pick<
+  DeviceDistributor,
+  "code" | "name"
+>;
+
+type DistributorFormRecord = DeviceDistributorFormValues &
+  Pick<DeviceDistributor, "id">;
 
 interface DeviceDistributorModalProps {
   open: boolean;
   mode: "create" | "edit";
-  distributor?: DeviceDistributor | null;
-  distributors: DeviceDistributor[];
-  onSave: (values: DeviceDistributorFormValues) => void;
+  distributor?: DistributorFormRecord | null;
+  distributors: DistributorFormRecord[];
+  onSave: (values: DeviceDistributorFormValues) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -32,14 +38,16 @@ function DeviceDistributorModal({
 }: DeviceDistributorModalProps) {
   const [form] = Form.useForm<DeviceDistributorFormValues>();
 
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open || savingRef.current) return;
 
     if (mode === "edit" && distributor) {
       form.setFieldsValue({
         code: distributor.code,
         name: distributor.name,
-        description: distributor.description,
       });
     } else {
       form.resetFields();
@@ -47,17 +55,31 @@ function DeviceDistributorModal({
   }, [open, mode, distributor, form]);
 
   const handleSave = async () => {
+    if (savingRef.current) return;
+
+    savingRef.current = true;
+    setSaving(true);
+
     try {
       const values = await form.validateFields();
 
-      onSave({
+      await onSave({
         code: values.code.trim(),
         name: values.name.trim(),
-        description: (values.description ?? "").trim(),
       });
     } catch {
-      // Ant Design Form tự hiển thị lỗi validation.
+      // Ant Design Form hiển thị lỗi xác thực tại trường tương ứng.
+      // Lỗi API được component cha xử lý và thông báo.
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
+  };
+
+  const handleCancel = () => {
+    if (savingRef.current) return;
+
+    onCancel();
   };
 
   return (
@@ -65,7 +87,7 @@ function DeviceDistributorModal({
       open={open}
       width={700}
       title={null}
-      onCancel={onCancel}
+      onCancel={handleCancel}
       className="device-distributor-modal"
       footer={
         <div className="device-distributor-modal__footer">
@@ -73,7 +95,8 @@ function DeviceDistributorModal({
             variant="outline"
             width={126}
             height={44}
-            onClick={onCancel}>
+            onClick={handleCancel}
+            disabled={saving}>
             Hủy
           </AppButton>
 
@@ -81,8 +104,9 @@ function DeviceDistributorModal({
             variant="primary"
             width={126}
             height={44}
-            onClick={handleSave}>
-            Lưu
+            onClick={handleSave}
+            disabled={saving}>
+            {saving ? "Đang lưu..." : "Lưu"}
           </AppButton>
         </div>
       }>
@@ -108,12 +132,24 @@ function DeviceDistributorModal({
             },
             {
               validator: async (_, value: string | undefined) => {
-                const code = value?.trim().toLowerCase();
+                const code = value?.trim();
                 if (!code) return;
+
+                if (code.length > 50) {
+                  throw new Error("Mã nhà phân phối tối đa 50 ký tự");
+                }
+
+                if (!/^[A-Za-z0-9_-]+$/.test(code)) {
+                  throw new Error(
+                    "Mã nhà phân phối chỉ được chứa chữ cái không dấu, số, dấu gạch ngang hoặc gạch dưới",
+                  );
+                }
+
+                const normalizedCode = code.toLowerCase();
 
                 const exists = distributors.some(
                   (item) =>
-                    item.code.toLowerCase() === code &&
+                    item.code.toLowerCase() === normalizedCode &&
                     item.id !== distributor?.id,
                 );
 
@@ -123,7 +159,11 @@ function DeviceDistributorModal({
               },
             },
           ]}>
-          <AppInput width="100%" placeholder="Nhập tên nhà phân phối" />
+          <AppInput
+            width="100%"
+            placeholder="Nhập mã nhà phân phối"
+            disabled={saving}
+          />
         </Form.Item>
 
         <Form.Item
@@ -135,12 +175,26 @@ function DeviceDistributorModal({
               whitespace: true,
               message: "Vui lòng nhập tên nhà phân phối",
             },
+            {
+              max: 255,
+              transform: (value: string | undefined) => value?.trim(),
+              message: "Tên nhà phân phối tối đa 255 ký tự",
+            },
           ]}>
-          <AppInput width="100%" placeholder="Nhập tên nhà cung cấp" />
+          <AppInput
+            width="100%"
+            placeholder="Nhập tên nhà phân phối"
+            disabled={saving}
+          />
         </Form.Item>
 
-        <Form.Item label="Mô tả" name="description">
-          <AppTextArea width="100%" height={176} placeholder="Nhập mô tả" />
+        <Form.Item label="Mô tả">
+          <AppTextArea
+            width="100%"
+            height={176}
+            disabled
+            placeholder="API chưa hỗ trợ lưu mô tả"
+          />
         </Form.Item>
       </AppForm>
 

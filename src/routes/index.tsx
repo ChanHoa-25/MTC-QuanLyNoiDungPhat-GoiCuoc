@@ -481,8 +481,13 @@ export const routes: RouteObject[] = [
             ],
           },
           {
-            path: ROUTES.SETTINGS_DISTRIBUTORS,
-            element: <DeviceDistributorsSettings />,
+            element: <ProtectedRoute userType="end-user" />,
+            children: [
+              {
+                path: ROUTES.SETTINGS_DISTRIBUTORS,
+                element: <DeviceDistributorsSettings />,
+              },
+            ],
           },
           {
             element: <PermissionRoute permission="AUDITLOG_VIEW" />,

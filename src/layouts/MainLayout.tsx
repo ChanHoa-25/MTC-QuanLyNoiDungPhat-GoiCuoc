@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Layout } from "antd";
-import { Outlet } from "react-router-dom";
+import { Navigate, Outlet, useMatch } from "react-router-dom";
 
 import AppSidebar from "./components/AppSidebar";
 import AppHeader from "./components/AppHeader";
@@ -40,6 +40,7 @@ function MainLayoutContent({
   const { actions } = useActionPanel();
   const { user, loading, error } = useAuth();
   const { hasPermission } = usePermission();
+  const isDistributorsPage = useMatch(ROUTES.SETTINGS_DISTRIBUTORS) !== null;
 
   const isSystemUser = variant === "system-user";
 
@@ -49,6 +50,14 @@ function MainLayoutContent({
 
   // Quyền quản lý vai trò
   const canManageRoles = !loading && !error && hasPermission("ROLES_MANAGE");
+
+  // Quyền xem danh mục nhà phân phối thiết bị
+  const canViewDistributors =
+    !isSystemUser &&
+    !loading &&
+    !error &&
+    Boolean(user?.organizationId) &&
+    ["ADMINISTRATOR", "Administrator", "IT"].includes(user?.role ?? "");
 
   // Quyền xem nhật ký người dùng
   const canViewUserLogs = !loading && !error && hasPermission("AUDITLOG_VIEW");
@@ -88,27 +97,37 @@ function MainLayoutContent({
       return {
         ...item,
         children: item.children.filter((child) => {
-          // Danh mục lĩnh vực
           if (child.key === ROUTES.SETTINGS_CATEGORIES) {
             return canViewCategories;
           }
 
-          // Quản lý vai trò
           if (child.key === ROUTES.SETTINGS_ROLES) {
             return canManageRoles;
           }
 
-          // Nhật ký người dùng
+          if (child.key === ROUTES.SETTINGS_DISTRIBUTORS) {
+            return canViewDistributors;
+          }
+
           if (child.key === ROUTES.SETTINGS_LOGS) {
             return canViewUserLogs;
           }
 
-          // Giữ nguyên các menu khác
           return true;
         }),
       };
     });
-  }, [isSystemUser, canViewCategories, canManageRoles, canViewUserLogs]);
+  }, [
+    isSystemUser,
+    canViewCategories,
+    canManageRoles,
+    canViewDistributors,
+    canViewUserLogs,
+  ]);
+
+  if (isDistributorsPage && !canViewDistributors) {
+    return <Navigate to={ROUTES.FORBIDDEN} replace />;
+  }
 
   const handleCollapse = () => {
     setCollapsed((prev) => !prev);
@@ -153,7 +172,6 @@ function MainLayoutContent({
 
 function MainLayout({ sidebarFooter }: MainLayoutProps) {
   const { isSystemUser } = useAuth();
-
   const variant: UserType = isSystemUser ? "system-user" : "end-user";
 
   return (
