@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Layout } from "antd";
 import { Outlet } from "react-router-dom";
@@ -10,9 +10,11 @@ import SystemUserSidebarFooter from "./components/SystemUserSidebarFooter";
 import WelcomeModal from "../components/common/WelcomeModal";
 
 import { endUserMenu, systemUserMenu } from "../config/menu";
-
 import type { UserType } from "../config/menu";
+
 import { useAuth } from "../contexts/AuthContext";
+import { ROUTES } from "../constants/route.constants";
+import { getCategoryPermissions } from "../utils/categoryPermission";
 
 import {
   ActionPanelProvider,
@@ -34,21 +36,42 @@ function MainLayoutContent({
 }: MainLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
   const { actions } = useActionPanel();
+  const { user, loading, error } = useAuth();
 
-  // Xác định phân hệ
   const isSystemUser = variant === "system-user";
 
-  // Chọn menu theo phân hệ
-  const menu = isSystemUser ? systemUserMenu : endUserMenu;
+  const canViewCategories =
+    !loading && !error && getCategoryPermissions(user).canView;
+  const menu = useMemo(() => {
+    if (isSystemUser) {
+      return systemUserMenu;
+    }
 
-  // Xử lý thu gọn Sidebar
+    return endUserMenu.map((item) => {
+      if (
+        typeof item === "string" ||
+        item.key !== ROUTES.SETTINGS ||
+        !item.children
+      ) {
+        return item;
+      }
+
+      return {
+        ...item,
+        children: item.children.filter(
+          (child) =>
+            child.key !== ROUTES.SETTINGS_CATEGORIES || canViewCategories,
+        ),
+      };
+    });
+  }, [isSystemUser, canViewCategories]);
+
   const handleCollapse = () => {
     setCollapsed((prev) => !prev);
   };
 
   return (
     <Layout className="main-layout">
-      {/* Sidebar */}
       <AppSidebar
         collapsed={collapsed}
         onCollapse={handleCollapse}
@@ -60,13 +83,11 @@ function MainLayoutContent({
         }
       />
 
-      {/* Phần nội dung bên phải */}
       <Layout className="main-layout-right">
         <Header className="app-header">
           <AppHeader variant={isSystemUser ? "system-user" : "default"} />
         </Header>
 
-        {/* Content và thanh thao tác */}
         <div className="app-body">
           <Content className="app-content">
             <Outlet />
@@ -75,14 +96,12 @@ function MainLayoutContent({
           {actions.length > 0 && <AppActionPanel actions={actions} />}
         </div>
 
-        {/* Footer chính */}
         <Footer className="app-footer">
           <span className="powered-by">Powered by</span>
           <span className="brand-name">AltaSoftware</span>
         </Footer>
       </Layout>
 
-      {/* Popup chào mừng & onboarding */}
       {!isSystemUser && <WelcomeModal />}
     </Layout>
   );

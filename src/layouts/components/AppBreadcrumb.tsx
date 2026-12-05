@@ -26,6 +26,7 @@ import { getNotificationBreadcrumbs } from "../../config/breadcrumbs/notificatio
 import { getSystemReportBreadcrumbs } from "../../config/breadcrumbs/systemReportBreadcrumb";
 import { getRoleBreadcrumbs } from "../../config/breadcrumbs/roleBreadcrumb";
 import { getPackageBreadcrumbs } from "../../config/breadcrumbs/packageBreadcrumb";
+import { getSettingsBreadcrumbs } from "../../config/breadcrumbs/settingsBreadcrumb";
 
 import "../MainLayout.css";
 
@@ -163,17 +164,17 @@ function AppBreadcrumb() {
 
   // Breadcrumb riêng theo từng phân hệ
 
-  const customItems =
-    getRoleBreadcrumbs(pathname) ??
-    (isSystemUser
-      ? (getPackageBreadcrumbs(pathname, searchParams) ??
-        getOrganizationBreadcrumbs(pathname, searchParams) ??
-        getNotificationBreadcrumbs(pathname) ??
-        getSystemReportBreadcrumbs(pathname))
-      : (getDashboardBreadcrumbs(pathname) ??
-        getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
-        getSourceBreadcrumbs(pathname) ??
-        getBroadcastBreadcrumbs(pathname, searchParams)));
+  const customItems = isSystemUser
+    ? (getRoleBreadcrumbs(pathname) ??
+      getPackageBreadcrumbs(pathname, searchParams) ??
+      getOrganizationBreadcrumbs(pathname, searchParams) ??
+      getNotificationBreadcrumbs(pathname) ??
+      getSystemReportBreadcrumbs(pathname))
+    : (getSettingsBreadcrumbs(pathname) ??
+      getDashboardBreadcrumbs(pathname) ??
+      getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
+      getSourceBreadcrumbs(pathname) ??
+      getBroadcastBreadcrumbs(pathname, searchParams));
 
   const isFacilityTemplateRoute =
     segments[0] === ROUTES.FACILITIES.replace(/^\//, "") &&

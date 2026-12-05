@@ -1,6 +1,7 @@
 import type { RouteObject } from "react-router-dom";
 import { Navigate } from "react-router-dom";
 import ProtectedRoute from "../app/ProtectedRoute";
+import CategoryPermissionRoute from "../app/CategoryPermissionRoute";
 
 import MainLayout from "../layouts/MainLayout";
 import AuthLayout from "../layouts/AuthLayout/AuthLayout";
@@ -436,12 +437,17 @@ export const routes: RouteObject[] = [
             element: <SettingsRoute />,
           },
           {
-            path: ROUTES.SETTINGS_CATEGORIES,
-            element: <CategoriesSettings />,
-          },
-          {
-            path: "/settings/categories/:id",
-            element: <CategoryDetailSettings />,
+            element: <CategoryPermissionRoute />,
+            children: [
+              {
+                path: ROUTES.SETTINGS_CATEGORIES,
+                element: <CategoriesSettings />,
+              },
+              {
+                path: `${ROUTES.SETTINGS_CATEGORIES}/:id`,
+                element: <CategoryDetailSettings />,
+              },
+            ],
           },
           {
             path: ROUTES.SETTINGS_ROLES,
