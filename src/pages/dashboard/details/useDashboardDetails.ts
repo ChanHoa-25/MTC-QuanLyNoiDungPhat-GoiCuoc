@@ -51,6 +51,9 @@ export function useDashboardDetails(includeMedia: boolean) {
 
     setLoading(true);
     setError("");
+    setFacilities([]);
+    setDevices([]);
+    setMedia([]);
 
     const loadData = async () => {
       try {
@@ -92,6 +95,14 @@ export function useDashboardDetails(includeMedia: boolean) {
         ]);
 
         if (!isMounted) return;
+
+        if (!Array.isArray(deviceList)) {
+          throw new Error("Dữ liệu danh sách thiết bị không hợp lệ.");
+        }
+
+        if (!Array.isArray(mediaList)) {
+          throw new Error("Dữ liệu danh sách Media không hợp lệ.");
+        }
 
         setFacilities(
           organizationFacilities.filter((facility) =>

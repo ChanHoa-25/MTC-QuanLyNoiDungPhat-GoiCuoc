@@ -23,6 +23,6 @@ export interface DashboardStat {
 }
 
 export interface DashboardStorage {
-  used: number;
-  total: number;
+  used: number | null;
+  total: number | null;
 }

@@ -35,6 +35,18 @@ export interface ReportFilterParams {
   date?: Dayjs | null;
   time?: Dayjs | null;
 }
+export interface EndUserStorageReport {
+  mediaBytes: number;
+  deviceLogBytes: number;
+  screenshotBytes: number;
+  auditLogBytes: number;
+  usedBytes: number;
+  limitBytes: number;
+  usageByDate: {
+    date: string;
+    bytes: number;
+  }[];
+}
 export interface SystemStorageReport {
   organizations: number;
   usedBytes: number;
@@ -61,6 +73,13 @@ const CHART_COLORS = [
   { color: "#FFC93F", bg: "#FFF7DF" },
 ];
 export const reportApi = {
+  getEndUserStorage: async (): Promise<EndUserStorageReport> => {
+    const response = await axiosInstance.get<EndUserStorageReport>(
+      "/reports/end-user/capacity",
+    );
+
+    return response.data;
+  },
   getSystemReport: async <T>(
     reportCode: string,
     params?: SystemReportParams,

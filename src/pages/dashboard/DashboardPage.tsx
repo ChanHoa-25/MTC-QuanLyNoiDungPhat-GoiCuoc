@@ -12,8 +12,9 @@ import { useFacility } from "../../contexts/FacilityContext";
 import deviceApi from "../../api/deviceApi";
 import { facilityApi } from "../../api/facilityApi";
 import { broadcastApi } from "../../api/broadcastApi";
-import mediaApi from "../../api/mediaApi";
+import { reportApi } from "../../api/reportApi";
 import subscriptionApi from "../../api/subscriptionApi";
+import { authApi } from "../../api/authApi";
 import { ROUTES } from "../../constants/route.constants";
 
 import type { DashboardFilterStatus } from "./types/dashboard.types";
@@ -39,29 +40,34 @@ const statusOptions = [
 
 // Hàm kiểm tra thống nhất trạng thái Online theo dữ liệu Backend
 export function isDeviceOnline(connectionStatus?: string | null): boolean {
-  if (!connectionStatus) return false;
-  const conn = connectionStatus.trim().toLowerCase();
-  return (
-    (conn.includes("kết nối") && !conn.includes("mất")) ||
-    conn === "online" ||
-    conn === "connected" ||
-    conn === "đang hoạt động" ||
-    conn === "đang kết nối"
-  );
+  const status = connectionStatus?.trim().toLowerCase();
+
+  if (!status) return false;
+
+  return [
+    "online",
+    "connected",
+    "kết nối",
+    "đã kết nối",
+    "đang kết nối",
+    "đang hoạt động",
+  ].includes(status);
 }
 
 // Hàm kiểm tra tọa độ GPS thực tế
-function hasValidCoordinates(lat: unknown, lng: unknown): lat is number {
+function hasValidCoordinates(lat: unknown, lng: unknown): boolean {
   return (
     typeof lat === "number" &&
-    !isNaN(lat) &&
-    lat !== 0 &&
     typeof lng === "number" &&
-    !isNaN(lng) &&
-    lng !== 0
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180 &&
+    !(lat === 0 && lng === 0)
   );
 }
-
 function DashboardPage() {
   const navigate = useNavigate();
   const {
@@ -80,8 +86,8 @@ function DashboardPage() {
   const [maxDevices, setMaxDevices] = useState<number | null>(null);
 
   // Dung lượng lưu trữ: khởi tạo bằng 0
-  const [storageUsed, setStorageUsed] = useState<number>(0);
-  const [storageTotal, setStorageTotal] = useState<number>(0);
+  const [storageUsed, setStorageUsed] = useState<number | null>(null);
+  const [storageTotal, setStorageTotal] = useState<number | null>(null);
 
   // Danh sách thiết bị cho bản đồ: khởi tạo mảng rỗng
   const [devices, setDevices] = useState<DashboardMapDevice[]>([]);
@@ -97,8 +103,8 @@ function DashboardPage() {
 
       setTotalDevices(0);
       setBroadcastsCount(0);
-      setStorageUsed(0);
-      setStorageTotal(0);
+      setStorageUsed(null);
+      setStorageTotal(null);
       setDevices([]);
       setLoading(false);
       setMaxDevices(null);
@@ -106,7 +112,15 @@ function DashboardPage() {
     }
 
     let isMounted = true;
+
     setLoading(true);
+    setSitesCount(0);
+    setTotalDevices(0);
+    setBroadcastsCount(0);
+    setMaxDevices(null);
+    setStorageUsed(null);
+    setStorageTotal(null);
+    setDevices([]);
 
     const facilityId: string | undefined = undefined;
     // 1. Lấy số lượng cơ sở từ Backend
@@ -125,86 +139,48 @@ function DashboardPage() {
         if (!isMounted) return;
 
         console.error("Không thể tải số lượng cơ sở:", err);
+        setSitesCount(0);
       }
     };
 
     // 2. Lấy dữ liệu thiết bị (tổng số thiết bị của tổ chức + chỉ hiển thị thiết bị có GPS thực tế trên bản đồ)
     const fetchDevices = async () => {
       try {
-        // Lấy toàn bộ thiết bị theo tổ chức/cơ sở để xác định tổng số lượng chuẩn xác
-        const allDevices = await deviceApi
-          .getAll({ organizationId, facilityId })
-          .catch(() => []);
+        const allDevices = await deviceApi.getAll({
+          organizationId,
+          facilityId,
+        });
 
         if (!isMounted) return;
 
-        if (Array.isArray(allDevices) && allDevices.length > 0) {
-          const total = allDevices.length;
-
-          setTotalDevices(total);
-
-          // Lọc các thiết bị có tọa độ thực tế để hiển thị trên bản đồ (không gán tọa độ giả)
-          const validCoordsDevices: DashboardMapDevice[] = allDevices
-            .filter((item) =>
-              hasValidCoordinates(item.latitude, item.longitude),
-            )
-            .map((item) => ({
-              id: item.id,
-              name: item.deviceName || item.deviceCode || "Thiết bị",
-              address: item.installationAddress || "Chưa cập nhật địa chỉ",
-              lat: item.latitude as number,
-              lng: item.longitude as number,
-              status: isDeviceOnline(item.connectionStatus)
-                ? "online"
-                : "offline",
-            }));
-
-          setDevices(validCoordsDevices);
-          return;
+        if (!Array.isArray(allDevices)) {
+          throw new Error("Dữ liệu thiết bị không hợp lệ.");
         }
 
-        // Thử lấy thêm từ API getMap nếu getAll không có bản ghi
-        const mapItems = await deviceApi
-          .getMap({ organizationId, facilityId })
-          .catch(() => []);
+        setTotalDevices(allDevices.length);
 
-        if (!isMounted) return;
-
-        if (Array.isArray(mapItems) && mapItems.length > 0) {
-          const total = mapItems.length;
-
-          setTotalDevices(total);
-
-          const validMapDevices: DashboardMapDevice[] = mapItems
-            .filter((item) =>
-              hasValidCoordinates(item.latitude, item.longitude),
-            )
-            .map((item) => ({
-              id: item.deviceId,
-              name: item.deviceName || item.deviceCode || "Thiết bị",
-              address: item.installationAddress || "Chưa cập nhật địa chỉ",
-              lat: item.latitude as number,
-              lng: item.longitude as number,
-              status: isDeviceOnline(item.connectionStatus)
+        const validCoordsDevices: DashboardMapDevice[] = allDevices
+          .filter((item) => hasValidCoordinates(item.latitude, item.longitude))
+          .map((item) => ({
+            id: item.id,
+            name: item.deviceName || item.deviceCode || "Thiết bị",
+            address: item.installationAddress || "Chưa cập nhật địa chỉ",
+            lat: item.latitude as number,
+            lng: item.longitude as number,
+            status:
+              item.activeStatus && isDeviceOnline(item.connectionStatus)
                 ? "online"
                 : "offline",
-            }));
+          }));
 
-          setDevices(validMapDevices);
-          return;
-        }
-
-        // Nếu API trả rỗng hoặc không có dữ liệu
-        setTotalDevices(0);
-
-        setDevices([]);
+        setDevices(validCoordsDevices);
       } catch (err) {
-        console.warn("Không thể tải danh sách thiết bị từ API:", err);
-        if (isMounted) {
-          setTotalDevices(0);
+        if (!isMounted) return;
 
-          setDevices([]);
-        }
+        console.error("Không thể tải danh sách thiết bị:", err);
+
+        setTotalDevices(0);
+        setDevices([]);
       }
     };
 
@@ -232,56 +208,67 @@ function DashboardPage() {
     };
     // 4. Lấy giới hạn gói cước và dung lượng đã sử dụng
     const fetchStorage = async () => {
-      try {
-        const [quota, mediaList] = await Promise.all([
-          subscriptionApi.getOrganizationQuota(organizationId),
-          mediaApi.getAll().catch(() => []),
-        ]);
+      setMaxDevices(null);
+      setStorageUsed(null);
+      setStorageTotal(null);
 
-        if (!isMounted) return;
+      const [quotaResult, storageResult] = await Promise.allSettled([
+        subscriptionApi.getOrganizationQuota(organizationId),
 
-        // Giới hạn được cấp theo gói cước
-        setMaxDevices(quota.maxDevices);
-        setStorageTotal(quota.maxStorageGB);
+        (async () => {
+          const user = await authApi.getMe();
 
-        // Tính dung lượng đã sử dụng
-        if (Array.isArray(mediaList) && mediaList.length > 0) {
-          const filteredMedia = mediaList.filter((m) => {
-            if (
-              organizationId &&
-              m.organizationId &&
-              m.organizationId !== organizationId
-            ) {
-              return false;
-            }
+          if (user.facilityId) {
+            return null;
+          }
 
-            if (facilityId && m.facilityId && m.facilityId !== facilityId) {
-              return false;
-            }
+          return reportApi.getEndUserStorage();
+        })(),
+      ]);
 
-            return true;
-          });
+      if (!isMounted) return;
 
-          const totalBytes = filteredMedia.reduce(
-            (acc, m) => acc + (m.fileSize || 0),
-            0,
-          );
+      if (quotaResult.status === "fulfilled") {
+        const quota = quotaResult.value;
 
-          const usedGB =
-            Math.round((totalBytes / (1024 * 1024 * 1024)) * 10) / 10;
+        setMaxDevices(
+          typeof quota.maxDevices === "number" &&
+            Number.isFinite(quota.maxDevices) &&
+            quota.maxDevices >= 0
+            ? quota.maxDevices
+            : null,
+        );
 
-          setStorageUsed(usedGB);
-        } else {
-          setStorageUsed(0);
+        setStorageTotal(
+          typeof quota.maxStorageGB === "number" &&
+            Number.isFinite(quota.maxStorageGB) &&
+            quota.maxStorageGB >= 0
+            ? quota.maxStorageGB
+            : null,
+        );
+      } else {
+        console.error("Không thể tải giới hạn gói cước:", quotaResult.reason);
+      }
+
+      if (storageResult.status === "fulfilled") {
+        const storage = storageResult.value;
+
+        if (storage) {
+          if (Number.isFinite(storage.usedBytes) && storage.usedBytes >= 0) {
+            setStorageUsed(storage.usedBytes / 1024 ** 3);
+          }
+
+          if (Number.isFinite(storage.limitBytes) && storage.limitBytes >= 0) {
+            setStorageTotal(
+              (current) => current ?? storage.limitBytes / 1024 ** 3,
+            );
+          }
         }
-      } catch (err) {
-        console.warn("Không thể tải thông tin gói cước và dung lượng:", err);
-
-        if (isMounted) {
-          setMaxDevices(null);
-          setStorageUsed(0);
-          setStorageTotal(0);
-        }
+      } else {
+        console.error(
+          "Không thể tải dung lượng đã sử dụng:",
+          storageResult.reason,
+        );
       }
     };
     Promise.allSettled([

@@ -4,11 +4,32 @@ import { RadioTower } from "lucide-react";
 import type { DashboardStorage } from "../../types/dashboard.types";
 import "./DashboardStorageCard.css";
 
+function formatStorage(value: number | null): string {
+  if (value === null || !Number.isFinite(value) || value < 0) {
+    return "—";
+  }
+
+  if (value > 0 && value < 0.01) {
+    return "< 0,01GB";
+  }
+
+  return `${value.toLocaleString("vi-VN", {
+    maximumFractionDigits: 2,
+  })}GB`;
+}
+
 function DashboardStorageCard({ used, total }: DashboardStorage) {
-  const percent =
-    total > 0
-      ? Math.min(100, Math.max(0, Math.round((used / total) * 100)))
-      : 0;
+  const hasValidStorage =
+    used !== null &&
+    total !== null &&
+    Number.isFinite(used) &&
+    Number.isFinite(total) &&
+    used >= 0 &&
+    total > 0;
+
+  const percent = hasValidStorage
+    ? Math.min(100, Math.max(0, Math.round((used / total) * 100)))
+    : 0;
 
   return (
     <Card
@@ -29,14 +50,14 @@ function DashboardStorageCard({ used, total }: DashboardStorage) {
 
         <div className="stat-card__body storage-card__body">
           <div className="storage-card__text">
-            Đã sử dụng {used}GB / {total}GB
+            Đã sử dụng {formatStorage(used)} / {formatStorage(total)}
           </div>
 
           <div
             className="storage-card__bar"
             role="progressbar"
             aria-label="Dung lượng đã sử dụng"
-            aria-valuenow={percent}
+            aria-valuenow={hasValidStorage ? percent : undefined}
             aria-valuemin={0}
             aria-valuemax={100}>
             <div
