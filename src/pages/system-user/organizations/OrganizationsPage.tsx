@@ -1,18 +1,28 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useNavigate, useParams } from "react-router-dom";
+import axios from "axios";
+import dayjs from "dayjs";
 import {
   FilePlus,
   Info,
-  Menu,
   Plus,
   SquarePen,
   Trash2,
   X,
   AlertTriangle,
 } from "lucide-react";
-import { message, Spin } from "antd";
-import dayjs from "dayjs";
-import type { Dayjs } from "dayjs";
+import { message } from "antd";
+
+import { organizationApi } from "../../../api/organizationApi";
+import { packageApi, type PackageDto } from "../../../api/packageApi";
+import { packageChangeApi } from "../../../api/packageChangeApi";
+import {
+  subscriptionApi,
+  type SubscriptionDto,
+} from "../../../api/subscriptionApi";
+import { userApi, type UserDto } from "../../../api/userApi";
+import { rolesApi } from "../../../api/rolesApi";
+import { facilityApi } from "../../../api/facilityApi";
 
 import { SYSTEM_ROUTES } from "../../../constants/route.constants";
 import { useActionPanel } from "../../../contexts/ActionPanelContext";
@@ -23,7 +33,9 @@ import AppSearch from "../../../components/common/AppSearch";
 import AppFilter, {
   AppFilterField,
 } from "../../../components/common/AppFilter";
-import AppDateRangePicker from "../../../components/common/AppDateRangePicker";
+import AppDateRangePicker, {
+  type DateRangeValue,
+} from "../../../components/common/AppDateRangePicker";
 import AppSelect from "../../../components/common/AppSelect";
 import AppConfirmModal from "../../../components/common/AppConfirmModal";
 import AppStatusTag from "../../../components/common/AppStatusTag";
@@ -31,15 +43,20 @@ import AppStatusTag from "../../../components/common/AppStatusTag";
 import type {
   OrganizationItem,
   ConfirmModalType,
+  TransactionRecord,
 } from "./types/organization.types";
 
-import { organizationApi } from "../../../api/organizationApi";
-import { subscriptionApi } from "../../../api/subscriptionApi";
-import { facilityApi } from "../../../api/facilityApi";
+import { INITIAL_ORGS } from "./data/organizations.mock";
 
-import OrganizationDetailPage from "./OrganizationDetailPage";
-import OrganizationForm from "./components/OrganizationForm";
-import OrganizationPackage from "./components/OrganizationPackage";
+import OrganizationDetailPage, {
+  type PendingPackageChangeInfo,
+} from "./OrganizationDetailPage";
+import OrganizationForm, {
+  type OrganizationFormData,
+} from "./components/OrganizationForm/OrganizationForm";
+import OrganizationPackage, {
+  type PackageFormData,
+} from "./components/OrganizationPackage/OrganizationPackage";
 
 import "./OrganizationsPage.css";
 
@@ -49,19 +66,17 @@ const OrganizationsPage: React.FC = () => {
   const navigate = useNavigate();
   const { setActions } = useActionPanel();
 
-  const [loading, setLoading] = useState<boolean>(true);
   const [organizations, setOrganizations] = useState<OrganizationItem[]>([]);
-  const [totalDistricts, setTotalDistricts] = useState<number>(0);
 
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [searchKeyword, setSearchKeyword] = useState<string>("");
-  const [effectiveDateRange, setEffectiveDateRange] = useState<
-    [Dayjs | null, Dayjs | null] | null
-  >(null);
-  const [expiryDateRange, setExpiryDateRange] = useState<
-    [Dayjs | null, Dayjs | null] | null
-  >(null);
-
+  const [effectiveDateRange, setEffectiveDateRange] = useState<DateRangeValue>(
+    [null, null],
+  );
+  const [expiryDateRange, setExpiryDateRange] = useState<DateRangeValue>([
+    null,
+    null,
+  ]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [selectedOrg, setSelectedOrg] = useState<OrganizationItem | null>(null);
 
@@ -71,157 +86,31 @@ const OrganizationsPage: React.FC = () => {
 
   const [confirmType, setConfirmType] = useState<ConfirmModalType>(null);
   const [targetOrg, setTargetOrg] = useState<OrganizationItem | null>(null);
+  const [targetOrgs, setTargetOrgs] = useState<OrganizationItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [subscriptions, setSubscriptions] = useState<SubscriptionDto[]>([]);
+  const [packagesList, setPackagesList] = useState<PackageDto[]>([]);
+  const [orgUsers, setOrgUsers] = useState<UserDto[]>([]);
+  const [savingPackage, setSavingPackage] = useState(false);
+  const [pendingChange, setPendingChange] = useState<
+    (PendingPackageChangeInfo & { subscriptionId: string }) | null
+  >(null);
+  const [pendingCancelChange, setPendingCancelChange] = useState<{
+    subscriptionId: string;
+    changeId: string;
+  } | null>(null);
+  const [orgTransactions, setOrgTransactions] = useState<TransactionRecord[]>(
+    [],
+  );
+  const applyingScheduleIdsRef = useRef<Set<string>>(new Set());
 
   const targetId = routeOrgId || searchParams.get("id");
+
   const isEditAction =
     searchParams.get("action") === "edit" ||
     searchParams.get("view") === "detail" ||
     Boolean(targetId);
 
-  // Tải danh sách tổ chức & thuê bao & cơ sở từ Backend API
-  const fetchOrganizations = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [orgsRes, subsRes, pkgsRes] = await Promise.allSettled([
-        organizationApi.getAll(),
-        subscriptionApi.getSubscriptions(),
-        subscriptionApi.getPackages(),
-      ]);
-
-      const rawOrgs =
-        orgsRes.status === "fulfilled" && orgsRes.value?.data
-          ? Array.isArray(orgsRes.value.data)
-            ? orgsRes.value.data
-            : []
-          : [];
-
-      const subs = subsRes.status === "fulfilled" ? subsRes.value : [];
-      const pkgs = pkgsRes.status === "fulfilled" ? pkgsRes.value : [];
-
-      const pkgMap = new Map<string, string>();
-      pkgs.forEach((p) => {
-        pkgMap.set(p.id, p.packageName);
-      });
-
-      // Lấy số lượng cơ sở trực thuộc (địa bàn) cho mỗi tổ chức
-      let calculatedDistricts = 0;
-      const districtCountMap = new Map<string, number>();
-
-      await Promise.allSettled(
-        rawOrgs.map(async (org) => {
-          try {
-            const facRes = await facilityApi.getByOrganization(org.id);
-            if (facRes?.success && Array.isArray(facRes.data)) {
-              districtCountMap.set(org.id, facRes.data.length);
-              calculatedDistricts += facRes.data.length;
-            } else {
-              districtCountMap.set(org.id, 0);
-            }
-          } catch {
-            districtCountMap.set(org.id, 0);
-          }
-        }),
-      );
-
-      setTotalDistricts(calculatedDistricts);
-
-      // Ánh xạ dữ liệu tổ chức sang dạng hiển thị trên bảng
-      const now = dayjs();
-      const mappedList: OrganizationItem[] = rawOrgs.map((org, index) => {
-        // Tìm subscription của tổ chức
-        const orgSub = subs.find((s) => s.organizationId === org.id);
-
-        let pkgName = "5GB / 10GB";
-        if (orgSub?.customPackageName) {
-          pkgName = orgSub.customPackageName;
-        } else if (orgSub?.packageId && pkgMap.has(orgSub.packageId)) {
-          pkgName = pkgMap.get(orgSub.packageId)!;
-        }
-
-        const effDateStr = orgSub?.startDate
-          ? dayjs(orgSub.startDate).format("DD/MM/YYYY")
-          : org.effectiveDate
-            ? dayjs(org.effectiveDate).format("DD/MM/YYYY")
-            : "—";
-
-        const expDateStr = orgSub?.endDate
-          ? dayjs(orgSub.endDate).format("DD/MM/YYYY")
-          : "—";
-
-        let expDays: number | string = "—";
-        let statusKey = "green";
-        let statusText = "Còn hạn";
-
-        const orgStatusLower = (org.status || "").toLowerCase();
-
-        if (orgStatusLower.includes("hủy") || orgStatusLower.includes("cancel")) {
-          statusKey = "darkRed";
-          statusText = "Hủy bỏ tổ chức";
-        } else if (orgSub?.endDate) {
-          const expDayjs = dayjs(orgSub.endDate);
-          const diffDays = expDayjs.diff(now, "day");
-          expDays = diffDays;
-
-          if (diffDays < 0) {
-            statusKey = "red";
-            statusText = "Hết hạn";
-          } else if (orgSub.startDate && dayjs(orgSub.startDate).isAfter(now)) {
-            statusKey = "orange";
-            statusText = "Chưa diễn ra";
-          } else {
-            statusKey = "green";
-            statusText = "Còn hạn";
-          }
-        } else if (
-          orgStatusLower.includes("hết hạn") ||
-          orgStatusLower.includes("expired")
-        ) {
-          statusKey = "red";
-          statusText = "Hết hạn";
-        } else if (orgStatusLower.includes("chưa")) {
-          statusKey = "orange";
-          statusText = "Chưa diễn ra";
-        }
-
-        const dCount = districtCountMap.get(org.id) || 0;
-
-        return {
-          id: org.id,
-          stt: index + 1,
-          code: org.organizationCode || `ORG-${index + 1}`,
-          name: org.organizationName,
-          districtCount: dCount,
-          packageInfo: pkgName,
-          effectiveDate: effDateStr,
-          expiryDate: expDateStr,
-          expiredDays: expDays,
-          status: statusKey,
-          statusLabel: statusText,
-          taxCode: org.taxCode || "",
-          representativeLastName: "",
-          representativeFirstName: "",
-          phone: "",
-          birthday: "",
-          username: "",
-          email: "",
-          timezone: "Hà Nội (GMT+07:00)",
-        };
-      });
-
-      setOrganizations(mappedList);
-    } catch (err) {
-      console.error("Lỗi khi tải danh sách tổ chức:", err);
-      message.error("Không thể tải danh sách tổ chức từ máy chủ.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void fetchOrganizations();
-  }, [fetchOrganizations]);
-
-  // Đồng bộ tổ chức được chọn từ URL hoặc state
   useEffect(() => {
     if (targetId) {
       const found = organizations.find(
@@ -240,7 +129,6 @@ const OrganizationsPage: React.FC = () => {
     }
   }, [targetId, isEditAction, organizations, selectedOrg]);
 
-  // Thiết lập Action Panel bên phải
   useEffect(() => {
     if (selectedOrg) {
       setActions([]);
@@ -260,19 +148,23 @@ const OrganizationsPage: React.FC = () => {
         tooltip: "Thùng rác",
         danger: true,
         onClick: () => {
-          if (selectedRowKeys.length === 0) {
+          const selectedOrgs = organizations.filter((item) =>
+            selectedRowKeys.includes(item.id),
+          );
+
+          if (selectedOrgs.length === 0) {
             message.warning("Vui lòng chọn tổ chức cần xóa");
             return;
           }
 
-          const org = organizations.find(
-            (item) => item.id === selectedRowKeys[0],
-          );
-
-          if (org) {
-            setTargetOrg(org);
-            setConfirmType("DELETE_ORG");
+          if (selectedOrgs.length === 1) {
+            setTargetOrg(selectedOrgs[0]);
+            setTargetOrgs([]);
+          } else {
+            setTargetOrg(null);
+            setTargetOrgs(selectedOrgs);
           }
+          setConfirmType("DELETE_ORG");
         },
       },
     ]);
@@ -295,37 +187,54 @@ const OrganizationsPage: React.FC = () => {
     navigate(SYSTEM_ROUTES.ORGANIZATIONS);
   };
 
-  // Lọc dữ liệu tổ chức
   const filteredOrganizations = useMemo(() => {
+    const [effStart, effEnd] = effectiveDateRange;
+    const [expStart, expEnd] = expiryDateRange;
+    const kw = searchKeyword.trim().toLowerCase();
+
     return organizations.filter((item) => {
       const matchSearch =
-        item.name.toLowerCase().includes(searchKeyword.toLowerCase()) ||
-        item.code.toLowerCase().includes(searchKeyword.toLowerCase());
+        !kw ||
+        item.name.toLowerCase().includes(kw) ||
+        item.code.toLowerCase().includes(kw) ||
+        (item.username || "").toLowerCase().includes(kw);
 
       const matchStatus =
         statusFilter === "ALL" || item.status === statusFilter;
 
-      let matchEffective = true;
-      if (effectiveDateRange && effectiveDateRange[0] && effectiveDateRange[1]) {
-        const itemDate = dayjs(item.effectiveDate, "DD/MM/YYYY");
-        if (itemDate.isValid()) {
-          matchEffective =
-            itemDate.isAfter(effectiveDateRange[0].startOf("day")) &&
-            itemDate.isBefore(effectiveDateRange[1].endOf("day"));
+      let matchEffectiveDate = true;
+      if (effStart || effEnd) {
+        const effDate = dayjs(item.effectiveDate, "DD/MM/YYYY", true);
+        if (!effDate.isValid()) {
+          matchEffectiveDate = false;
+        } else {
+          if (effStart && effDate.isBefore(effStart, "day")) {
+            matchEffectiveDate = false;
+          }
+          if (effEnd && effDate.isAfter(effEnd, "day")) {
+            matchEffectiveDate = false;
+          }
         }
       }
 
-      let matchExpiry = true;
-      if (expiryDateRange && expiryDateRange[0] && expiryDateRange[1]) {
-        const itemDate = dayjs(item.expiryDate, "DD/MM/YYYY");
-        if (itemDate.isValid()) {
-          matchExpiry =
-            itemDate.isAfter(expiryDateRange[0].startOf("day")) &&
-            itemDate.isBefore(expiryDateRange[1].endOf("day"));
+      let matchExpiryDate = true;
+      if (expStart || expEnd) {
+        const expDate = dayjs(item.expiryDate, "DD/MM/YYYY", true);
+        if (!expDate.isValid()) {
+          matchExpiryDate = false;
+        } else {
+          if (expStart && expDate.isBefore(expStart, "day")) {
+            matchExpiryDate = false;
+          }
+          if (expEnd && expDate.isAfter(expEnd, "day")) {
+            matchExpiryDate = false;
+          }
         }
       }
 
-      return matchSearch && matchStatus && matchEffective && matchExpiry;
+      return (
+        matchSearch && matchStatus && matchEffectiveDate && matchExpiryDate
+      );
     });
   }, [
     organizations,
@@ -335,8 +244,424 @@ const OrganizationsPage: React.FC = () => {
     expiryDateRange,
   ]);
 
-  // Thêm tổ chức mới qua Backend API
-  const handleCreateOrganization = async (payload: Record<string, any>) => {
+  const fetchOrganizations = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [res, subsRes, pkgsRes, usersRes] = await Promise.all([
+        organizationApi.getAll(),
+        subscriptionApi.getAll().catch(() => null),
+        packageApi.getAll().catch(() => null),
+        userApi.getAll({ PageSize: 200 }).catch(() => null),
+      ]);
+
+      const subList =
+        subsRes?.success && Array.isArray(subsRes.data) ? subsRes.data : [];
+      setSubscriptions(subList);
+
+      const packageMap = new Map<string, PackageDto>();
+      if (pkgsRes?.success && Array.isArray(pkgsRes.data)) {
+        setPackagesList(pkgsRes.data);
+        pkgsRes.data.forEach((p) => packageMap.set(p.id, p));
+      }
+
+      const userByOrgMap = new Map<string, UserDto>();
+      if (usersRes?.items && Array.isArray(usersRes.items)) {
+        setOrgUsers(usersRes.items);
+        usersRes.items.forEach((u) => {
+          if (u.organizationId && !userByOrgMap.has(u.organizationId)) {
+            userByOrgMap.set(u.organizationId, u);
+          }
+        });
+      } else {
+        setOrgUsers([]);
+      }
+
+      const subByOrgMap = new Map<string, SubscriptionDto>();
+      subList.forEach((sub) => {
+        const existing = subByOrgMap.get(sub.organizationId);
+        if (
+          !existing ||
+          (sub.status === "Đang hoạt động" && existing.status !== "Đang hoạt động")
+        ) {
+          subByOrgMap.set(sub.organizationId, sub);
+        }
+      });
+
+      if (res.success && Array.isArray(res.data)) {
+        const facilityCountMap = new Map<string, number>();
+        const facilityResults = await Promise.allSettled(
+          res.data.map((dto) => facilityApi.getByOrganization(dto.id)),
+        );
+        res.data.forEach((dto, idx) => {
+          const facRes = facilityResults[idx];
+          if (
+            facRes?.status === "fulfilled" &&
+            facRes.value.success &&
+            Array.isArray(facRes.value.data)
+          ) {
+            facilityCountMap.set(dto.id, facRes.value.data.length);
+          }
+        });
+
+        const mockMap = new Map<string, OrganizationItem>();
+        INITIAL_ORGS.forEach((org) => {
+          mockMap.set(org.id, org);
+          mockMap.set(org.code, org);
+        });
+
+        const mappedList: OrganizationItem[] = res.data.map((dto, idx) => {
+          const statusLower = (dto.status || "").trim().toLowerCase();
+          let statusVariant = "green";
+          let statusLabel = dto.status || "Còn hạn";
+
+          if (statusLower.includes("hủy") || statusLower.includes("huy")) {
+            statusVariant = "darkRed";
+            statusLabel = "Hủy bỏ tổ chức";
+          } else if (
+            statusLower.includes("hết hạn") ||
+            statusLower.includes("het han")
+          ) {
+            statusVariant = "red";
+            statusLabel = "Hết hạn";
+          } else if (
+            statusLower.includes("chưa") ||
+            statusLower.includes("chua")
+          ) {
+            statusVariant = "orange";
+            statusLabel = "Chưa diễn ra";
+          } else {
+            statusVariant = "green";
+            statusLabel = "Còn hạn";
+          }
+
+          const sub = subByOrgMap.get(dto.id);
+          const pkg = sub?.packageId ? packageMap.get(sub.packageId) : undefined;
+
+          const effectiveDateFormatted = sub?.startDate
+            ? dayjs(sub.startDate).format("DD/MM/YYYY")
+            : dto.effectiveDate
+              ? dayjs(dto.effectiveDate).format("DD/MM/YYYY")
+              : "—";
+
+          const fallback =
+            mockMap.get(dto.id) || mockMap.get(dto.organizationCode);
+          const orgUser = userByOrgMap.get(dto.id);
+          const nameParts = (orgUser?.fullName || "").trim().split(/\s+/);
+          const parsedLastName =
+            nameParts.length > 1 ? nameParts.slice(0, -1).join(" ") : "";
+          const parsedFirstName =
+            nameParts.length > 0 ? nameParts[nameParts.length - 1] : "";
+
+          let packageInfo = fallback?.packageInfo ?? "Chưa có gói";
+          if (pkg) {
+            packageInfo = `${pkg.maxStorageGB}GB/${pkg.durationMonths} tháng`;
+          } else if (sub?.customStorageGB) {
+            packageInfo = `${sub.customStorageGB}GB/${sub.customDurationMonths ?? 0} tháng`;
+          }
+
+          const expiryDateFormatted = sub?.endDate
+            ? dayjs(sub.endDate).format("DD/MM/YYYY")
+            : (fallback?.expiryDate ?? "—");
+
+          const expiredDaysValue: number | string = sub?.endDate
+            ? dayjs(sub.endDate).startOf("day").diff(dayjs().startOf("day"), "day")
+            : (fallback?.expiredDays ?? "—");
+
+          return {
+            id: dto.id,
+            stt: idx + 1,
+            code: dto.organizationCode,
+            name: dto.organizationName,
+            taxCode: dto.taxCode,
+            address: dto.address,
+            districtCount:
+              facilityCountMap.get(dto.id) ?? fallback?.districtCount ?? 0,
+            packageInfo,
+            effectiveDate: effectiveDateFormatted,
+            expiryDate: expiryDateFormatted,
+            expiredDays: expiredDaysValue,
+            status: statusVariant,
+            statusLabel: statusLabel,
+            representativeLastName:
+              parsedLastName || fallback?.representativeLastName || "",
+            representativeFirstName:
+              parsedFirstName || fallback?.representativeFirstName || "",
+            phone: orgUser?.phoneNumber || fallback?.phone || "",
+            birthday: fallback?.birthday ?? "",
+            username: orgUser?.username || fallback?.username || "",
+            email: orgUser?.email || fallback?.email || "",
+            timezone: fallback?.timezone ?? "Hà Nội (GMT+07:00)",
+          };
+        });
+
+        setOrganizations(mappedList);
+        setSelectedOrg((prev) => {
+          if (!prev) return null;
+          return mappedList.find((item) => item.id === prev.id) ?? prev;
+        });
+      }
+    } catch (error) {
+      console.warn("Không thể tải danh sách tổ chức từ API, dùng dữ liệu mẫu:", error);
+      setOrganizations(INITIAL_ORGS);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchOrganizations();
+  }, [fetchOrganizations]);
+
+  const fetchPendingPackageChange = useCallback(
+    async (orgId: string) => {
+      const orgSubs = subscriptions.filter((s) => s.organizationId === orgId);
+      const sub =
+        orgSubs.find((s) => s.status === "Đang hoạt động") || orgSubs[0];
+
+      if (!sub) {
+        setPendingChange(null);
+        setOrgTransactions([]);
+        return;
+      }
+
+      const handlerName =
+        `${selectedOrg?.representativeLastName || ""} ${selectedOrg?.representativeFirstName || ""}`.trim() ||
+        selectedOrg?.username ||
+        "Quản trị viên";
+      const handlerPhone = selectedOrg?.phone || "—";
+
+      const subRecords: TransactionRecord[] = orgSubs.map((s) => {
+        const pkg = s.packageId
+          ? packagesList.find((p) => p.id === s.packageId)
+          : undefined;
+        const storage = pkg
+          ? `${pkg.maxStorageGB}GB`
+          : s.customStorageGB
+            ? `${s.customStorageGB}GB`
+            : "—";
+        const isSuccess = s.status === "Đang hoạt động";
+
+        return {
+          id: `sub-${s.id}`,
+          time: dayjs(s.createdAt).format("DD/MM/YYYY HH:mm:ss"),
+          storage,
+          validity: `${dayjs(s.startDate).format("DD/MM/YYYY")} - ${dayjs(
+            s.endDate,
+          ).format("DD/MM/YYYY")}`,
+          price: `${new Intl.NumberFormat("vi-VN").format(s.actualPrice)} VND`,
+          handler: handlerName,
+          phone: handlerPhone,
+          status: isSuccess ? "success" : "cancelled",
+          statusLabel: isSuccess ? "Thành công" : s.status,
+          method: "Đăng ký gói",
+        };
+      });
+
+      try {
+        const res = await packageChangeApi.getBySubscription(sub.id);
+        if (res.success && Array.isArray(res.data)) {
+          const changeRecords: TransactionRecord[] = res.data.map((c) => {
+            const newPkg = c.newPackageId
+              ? packagesList.find((p) => p.id === c.newPackageId)
+              : undefined;
+            const effDate = dayjs(c.effectiveAt);
+            const validity = newPkg
+              ? `${effDate.format("DD/MM/YYYY")} - ${effDate
+                  .add(newPkg.durationMonths || 1, "month")
+                  .format("DD/MM/YYYY")}`
+              : `Từ ${effDate.format("DD/MM/YYYY")}`;
+
+            let storage = "—";
+            if (newPkg) {
+              storage = `${newPkg.maxStorageGB}GB`;
+            } else if (c.customPackageName) {
+              const match = c.customPackageName.match(/(\d+\s*GB)/i);
+              storage = match ? match[1].replace(/\s+/g, "") : c.customPackageName;
+            }
+
+            const isAutoApplied =
+              c.status === "Đã hủy" &&
+              Boolean(c.newPackageId && sub.packageId === c.newPackageId) &&
+              dayjs(sub.startDate).isSame(effDate, "day") &&
+              Math.abs(sub.actualPrice - c.amountDue) < 1;
+            const displayStatus = isAutoApplied ? "Thành công" : c.status;
+
+            const statusMap: Record<string, TransactionRecord["status"]> = {
+              "Đã đặt": "pending",
+              "Đã hủy": "cancelled",
+              "Đã áp dụng": "success",
+              "Thành công": "success",
+            };
+
+            return {
+              id: `chg-${c.id}`,
+              time: effDate.format("DD/MM/YYYY HH:mm:ss"),
+              storage,
+              validity,
+              price: `${new Intl.NumberFormat("vi-VN").format(c.amountDue)} VND`,
+              handler: handlerName,
+              phone: handlerPhone,
+              status: statusMap[displayStatus] ?? "success",
+              statusLabel: displayStatus,
+              method: c.changeType || "Đổi gói",
+            };
+          });
+
+          setOrgTransactions([...changeRecords, ...subRecords]);
+
+          const scheduled = res.data.find((c) => c.status === "Đã đặt");
+          if (!scheduled) {
+            setPendingChange(null);
+            return;
+          }
+
+          const newPkg = scheduled.newPackageId
+            ? packagesList.find((p) => p.id === scheduled.newPackageId)
+            : undefined;
+
+          let capacityLabel = scheduled.customPackageName || "Gói mới";
+          if (newPkg) {
+            capacityLabel = `${newPkg.maxStorageGB}GB`;
+          } else if (scheduled.customPackageName) {
+            const match = scheduled.customPackageName.match(/(\d+\s*GB)/i);
+            if (match) capacityLabel = match[1].replace(/\s+/g, "");
+          }
+
+          const effDate = dayjs(scheduled.effectiveAt);
+          const dateRangeLabel = newPkg
+            ? `${effDate.format("DD/MM/YYYY")} - ${effDate
+                .add(newPkg.durationMonths || 1, "month")
+                .format("DD/MM/YYYY")}`
+            : `Từ ${effDate.format("DD/MM/YYYY")}`;
+
+          const daysDiff = effDate
+            .startOf("day")
+            .diff(dayjs().startOf("day"), "day");
+
+          if (
+            daysDiff <= 0 &&
+            newPkg &&
+            !applyingScheduleIdsRef.current.has(scheduled.id)
+          ) {
+            applyingScheduleIdsRef.current.add(scheduled.id);
+            try {
+              const newEndDate = effDate
+                .add(newPkg.durationMonths || 1, "month")
+                .add(Math.max(0, scheduled.bonusDays || 0), "day");
+
+              await packageChangeApi.cancel(sub.id, scheduled.id);
+              await subscriptionApi.update(sub.id, {
+                packageId: newPkg.id,
+                startDate: effDate.toISOString(),
+                endDate: newEndDate.toISOString(),
+                status: "Đang hoạt động",
+                customPackageName: null,
+                customStorageGB: null,
+                customMaxDevices: null,
+                customDurationMonths: null,
+                customPrice: null,
+                actualPrice: scheduled.amountDue,
+              });
+
+              setPendingChange(null);
+              message.success("Đã tự động cập nhật gói cước mới theo lịch hẹn.");
+              await fetchOrganizations();
+              return;
+            } catch {
+              applyingScheduleIdsRef.current.delete(scheduled.id);
+            }
+          }
+
+          setPendingChange({
+            id: scheduled.id,
+            subscriptionId: sub.id,
+            capacityLabel,
+            dateRangeLabel,
+            statusLabel:
+              daysDiff > 0 ? `${daysDiff} ngày` : scheduled.status || "Đã đặt",
+          });
+        } else {
+          setPendingChange(null);
+          setOrgTransactions(subRecords);
+        }
+      } catch {
+        setPendingChange(null);
+        setOrgTransactions(subRecords);
+      }
+    },
+    [subscriptions, packagesList, selectedOrg, fetchOrganizations],
+  );
+
+  useEffect(() => {
+    if (!selectedOrg?.id) {
+      setPendingChange(null);
+      return;
+    }
+    void fetchPendingPackageChange(selectedOrg.id);
+  }, [selectedOrg?.id, fetchPendingPackageChange]);
+
+  const getApiErrorMessage = (error: unknown, fallback: string): string => {
+    if (axios.isAxiosError(error)) {
+      const data = error.response?.data as
+        | { message?: string; errors?: Record<string, string[]> | string[] }
+        | undefined;
+      if (data?.message) return data.message;
+      if (data?.errors && !Array.isArray(data.errors)) {
+        const firstErr = Object.values(data.errors).flat()[0];
+        if (firstErr) return firstErr;
+      }
+    }
+    return error instanceof Error ? error.message : fallback;
+  };
+
+  const ensureOrganizationAdminRole = async (): Promise<string> => {
+    const roles = await rolesApi.getRoles().catch(() => []);
+    const adminRole = roles.find(
+      (r) => r.roleCode.toUpperCase() === "ADMINISTRATOR",
+    );
+    return adminRole?.id || "aaaaaaaa-0001-0000-0000-000000000000";
+  };
+
+  const handleCreateOrganization = async (payload: OrganizationFormData) => {
+    const trimmedUsername = payload.username.trim();
+    const trimmedEmail = payload.email.trim();
+
+    try {
+      // Kiểm tra trùng Username / Email trước khi tạo tổ chức
+      const usersCheck = await userApi.getAll({ PageSize: 200 }).catch(() => null);
+      const existingUsers = usersCheck?.items ?? orgUsers;
+
+      if (trimmedUsername) {
+        const dupUser = existingUsers.some(
+          (u) => u.username.toLowerCase() === trimmedUsername.toLowerCase(),
+        );
+        if (dupUser) {
+          message.error("Tên đăng nhập đã tồn tại trong hệ thống.");
+          return;
+        }
+      }
+
+      if (trimmedEmail) {
+        const dupEmail = existingUsers.some(
+          (u) => (u.email || "").toLowerCase() === trimmedEmail.toLowerCase(),
+        );
+        if (dupEmail) {
+          message.error("Email đã được sử dụng bởi tài khoản khác.");
+          return;
+        }
+      }
+    } catch {
+      // Bỏ qua nếu không kiểm tra trước được, để backend kiểm tra
+    }
+
+    let effectiveDateIso = new Date().toISOString();
+    if (payload.effectiveDate && payload.effectiveDate !== "—") {
+      const parsed = dayjs(payload.effectiveDate, "DD/MM/YYYY", true);
+      if (parsed.isValid() && parsed.isAfter(dayjs(), "day")) {
+        effectiveDateIso = parsed.hour(12).minute(0).second(0).toISOString();
+      }
+    }
+
     try {
       const res = await organizationApi.create({
         organizationCode:
@@ -344,90 +669,456 @@ const OrganizationsPage: React.FC = () => {
         organizationName: payload.name || "Tổ chức mới",
         taxCode: payload.taxCode || "",
         address: payload.address || "",
-        effectiveDate: payload.effectiveDate
-          ? dayjs(payload.effectiveDate, "DD/MM/YYYY").toISOString()
-          : new Date().toISOString(),
+        effectiveDate: effectiveDateIso,
       });
 
-      if (res?.success) {
-        message.success("Thêm mới tổ chức thành công");
+      if (res.success && res.data) {
+        const createdOrgId = res.data.id;
+
+        if (trimmedUsername && payload.password.trim()) {
+          try {
+            const orgAdminRoleId = await ensureOrganizationAdminRole();
+
+            await userApi.create({
+              username: trimmedUsername,
+              password: payload.password.trim(),
+              fullName:
+                `${payload.lastName} ${payload.firstName}`.trim() ||
+                trimmedUsername,
+              email: trimmedEmail || null,
+              phoneNumber: payload.phone.trim() || null,
+              organizationId: createdOrgId,
+              facilityId: null,
+              roleId: orgAdminRoleId,
+              isActive: true,
+            });
+          } catch (userErr) {
+            // Rollback tổ chức vừa tạo nếu tạo tài khoản thất bại
+            await organizationApi.delete(createdOrgId).catch(() => null);
+            message.error(
+              `Không thể tạo tài khoản: ${getApiErrorMessage(
+                userErr,
+                "Lỗi tạo tài khoản",
+              )}`,
+            );
+            return;
+          }
+        }
+
+        const hasAvailablePackage =
+          payload.packageType === "available" && Boolean(payload.packageId);
+        const hasCustomPackage =
+          payload.packageType === "other" && Number(payload.capacity) > 0;
+
+        if (hasAvailablePackage || hasCustomPackage) {
+          try {
+            const durNum = Math.max(1, Number(payload.duration) || 1);
+            const durationMonths =
+              payload.durationUnit === "year" ? durNum * 12 : durNum;
+            const endIso = dayjs(effectiveDateIso)
+              .add(durationMonths, "month")
+              .toISOString();
+            const priceNum =
+              Number(String(payload.price || "").replace(/[^\d]/g, "")) || 0;
+
+            await subscriptionApi.create({
+              organizationId: createdOrgId,
+              packageId: hasAvailablePackage ? payload.packageId : null,
+              startDate: effectiveDateIso,
+              endDate: endIso,
+              status: "Đang hoạt động",
+              customPackageName: hasCustomPackage
+                ? `Gói ${payload.capacity}GB / ${durationMonths} tháng`
+                : null,
+              customStorageGB: hasCustomPackage ? Number(payload.capacity) : null,
+              customMaxDevices: hasCustomPackage ? 10 : null,
+              customDurationMonths: hasCustomPackage ? durationMonths : null,
+              customPrice: hasCustomPackage ? priceNum : null,
+              actualPrice: priceNum,
+            });
+          } catch (subErr) {
+            message.warning(
+              `Đã tạo tổ chức, nhưng đăng ký gói cước gặp lỗi: ${getApiErrorMessage(
+                subErr,
+                "Không thể đăng ký gói cước",
+              )}`,
+            );
+          }
+        }
+
+        message.success("Thêm mới tổ chức thành công!");
+        setIsCreateModalOpen(false);
         await fetchOrganizations();
       } else {
-        message.error(res?.message || "Không thể tạo tổ chức.");
+        message.error(res.message || "Thêm mới tổ chức thất bại.");
       }
-    } catch (err: any) {
-      console.error("Lỗi khi tạo tổ chức:", err);
-      message.error(err?.message || "Đã xảy ra lỗi khi tạo tổ chức.");
+    } catch (error) {
+      message.error(getApiErrorMessage(error, "Thêm mới tổ chức thất bại."));
     }
   };
 
-  // Cập nhật tổ chức qua Backend API
-  const handleEditOrganization = async (payload: Record<string, any>) => {
+  const handleEditOrganization = async (payload: OrganizationFormData) => {
     if (!selectedOrg) return;
 
     try {
+      let backendStatus = "Còn hạn";
+      if (
+        selectedOrg.status === "darkRed" ||
+        selectedOrg.statusLabel === "Hủy bỏ tổ chức"
+      ) {
+        backendStatus = "Hủy bỏ";
+      } else if (
+        selectedOrg.status === "red" ||
+        selectedOrg.statusLabel === "Hết hạn"
+      ) {
+        backendStatus = "Hết hạn";
+      }
+
       const res = await organizationApi.update(selectedOrg.id, {
         organizationName: payload.name || selectedOrg.name,
         taxCode: payload.taxCode || selectedOrg.taxCode || "",
-        address: payload.address || "",
-        status: payload.status || selectedOrg.statusLabel || "Còn hạn",
+        address: payload.address || selectedOrg.address || "",
+        status: backendStatus,
       });
 
-      if (res?.success) {
-        message.success("Cập nhật thông tin tổ chức thành công");
+      if (res.success && res.data) {
+        const existingUser = orgUsers.find(
+          (u) => u.organizationId === selectedOrg.id,
+        );
+        const fullName =
+          `${payload.lastName} ${payload.firstName}`.trim() ||
+          payload.username.trim();
+
+        if (existingUser) {
+          try {
+            await userApi.update(existingUser.id, {
+              fullName: fullName || existingUser.fullName,
+              email: payload.email.trim() || null,
+              phoneNumber: payload.phone.trim() || null,
+              organizationId: selectedOrg.id,
+              facilityId: existingUser.facilityId ?? null,
+              roleId: existingUser.roleId ?? null,
+              isActive: existingUser.isActive,
+            });
+          } catch (userErr) {
+            message.warning(
+              `Đã cập nhật tổ chức, nhưng cập nhật tài khoản gặp lỗi: ${getApiErrorMessage(
+                userErr,
+                "Không thể cập nhật tài khoản",
+              )}`,
+            );
+          }
+        } else if (payload.username.trim()) {
+          try {
+            const orgAdminRoleId = await ensureOrganizationAdminRole();
+            await userApi.create({
+              username: payload.username.trim(),
+              password: payload.password.trim() || "Mtc@123456",
+              fullName: fullName || payload.username.trim(),
+              email: payload.email.trim() || null,
+              phoneNumber: payload.phone.trim() || null,
+              organizationId: selectedOrg.id,
+              facilityId: null,
+              roleId: orgAdminRoleId,
+              isActive: true,
+            });
+          } catch (userErr) {
+            message.warning(
+              `Đã cập nhật tổ chức, nhưng tạo tài khoản gặp lỗi: ${getApiErrorMessage(
+                userErr,
+                "Không thể tạo tài khoản",
+              )}`,
+            );
+          }
+        }
+
+        message.success("Cập nhật tổ chức thành công!");
+        setIsEditModalOpen(false);
         await fetchOrganizations();
       } else {
-        message.error(res?.message || "Không thể cập nhật tổ chức.");
+        message.error(res.message || "Cập nhật tổ chức thất bại.");
       }
-    } catch (err: any) {
-      console.error("Lỗi khi cập nhật tổ chức:", err);
-      message.error(err?.message || "Đã xảy ra lỗi khi cập nhật tổ chức.");
+    } catch (error) {
+      message.error(getApiErrorMessage(error, "Cập nhật tổ chức thất bại."));
     }
   };
 
-  // Xử lý xác nhận hành động modal (Xóa / Hủy bỏ tổ chức)
-  const handleConfirmAction = async () => {
-    if (confirmType === "DELETE_ORG" && targetOrg) {
-      try {
-        const res = await organizationApi.delete(targetOrg.id);
-        if (res?.success) {
-          message.success("Xóa tổ chức thành công");
-          setSelectedRowKeys((prev) =>
-            prev.filter((key) => key !== targetOrg.id),
+  const handleSavePackage = async (data: PackageFormData) => {
+    if (!selectedOrg) return;
+
+    const durationMonths =
+      data.durationUnit === "year" ? data.duration * 12 : data.duration;
+
+    const parsedStart = dayjs(data.effectiveDate, "DD/MM/YYYY", true);
+    const startIso =
+      parsedStart.isValid() && parsedStart.isAfter(dayjs(), "day")
+        ? parsedStart.hour(12).minute(0).second(0).toISOString()
+        : new Date().toISOString();
+
+    const parsedEnd = dayjs(data.expiryDate, "DD/MM/YYYY", true);
+    const endIso = parsedEnd.isValid()
+      ? parsedEnd.hour(23).minute(59).second(59).toISOString()
+      : dayjs(startIso).add(durationMonths || 1, "month").toISOString();
+
+    const currentSub =
+      subscriptions.find(
+        (s) =>
+          s.organizationId === selectedOrg.id && s.status === "Đang hoạt động",
+      ) || subscriptions.find((s) => s.organizationId === selectedOrg.id);
+
+    const isCustom = data.mode === "custom";
+    const customName = isCustom
+      ? `Gói ${data.capacity}GB / ${durationMonths} tháng`
+      : null;
+
+    try {
+      setSavingPackage(true);
+
+      if (currentSub) {
+        const isFutureSchedule =
+          parsedStart.isValid() && parsedStart.isAfter(dayjs(), "day");
+
+        if (isFutureSchedule) {
+          const res = await packageChangeApi.schedule(currentSub.id, {
+              newPackageId: !isCustom ? data.packageId : null,
+              customPackageName: customName,
+              customStorageGB: isCustom ? Number(data.capacity) : null,
+              customMaxDevices: isCustom ? (data.maxDevices ?? 10) : null,
+              customDurationMonths: isCustom ? durationMonths : null,
+              customPrice: isCustom ? data.price : null,
+              effectiveAt: startIso,
+            },
           );
-          if (selectedOrg?.id === targetOrg.id) {
+
+          if (res.success) {
+            message.success(res.message || "Đã đặt lịch thay đổi gói cước!");
+            setIsPackageModalOpen(false);
+            await fetchOrganizations();
+            await fetchPendingPackageChange(selectedOrg.id);
+          } else {
+            message.error(res.message || "Đặt lịch đổi gói thất bại.");
+          }
+        } else {
+          const res = await subscriptionApi.update(currentSub.id, {
+            packageId: !isCustom ? data.packageId : null,
+            startDate: startIso,
+            endDate: endIso,
+            status: "Đang hoạt động",
+            customStorageGB: isCustom ? Number(data.capacity) : null,
+            customMaxDevices: isCustom ? (data.maxDevices ?? 10) : null,
+            customDurationMonths: isCustom ? durationMonths : null,
+            customPrice: isCustom ? data.price : null,
+            customPackageName: customName,
+            actualPrice: data.amountDue ?? data.price,
+            notes: currentSub.notes ?? null,
+          });
+
+          if (res.success) {
+            message.success("Thay đổi gói cước ngay thành công!");
+            setIsPackageModalOpen(false);
+            await fetchOrganizations();
+            await fetchPendingPackageChange(selectedOrg.id);
+          } else {
+            message.error(res.message || "Thay đổi gói cước thất bại.");
+          }
+        }
+      } else {
+        const res = await subscriptionApi.create({
+          organizationId: selectedOrg.id,
+          packageId: !isCustom ? data.packageId : null,
+          startDate: startIso,
+          endDate: endIso,
+          status: "Đang hoạt động",
+          customPackageName: customName,
+          customStorageGB: isCustom ? Number(data.capacity) : null,
+          customMaxDevices: isCustom ? (data.maxDevices ?? 10) : null,
+          customDurationMonths: isCustom ? durationMonths : null,
+          customPrice: isCustom ? data.price : null,
+          actualPrice: data.price,
+        });
+
+        if (res.success) {
+          message.success("Đăng ký gói cước cho tổ chức thành công!");
+          setIsPackageModalOpen(false);
+          await fetchOrganizations();
+        } else {
+          message.error(res.message || "Đăng ký gói cước thất bại.");
+        }
+      }
+    } catch (error) {
+      message.error(getApiErrorMessage(error, "Thay đổi gói cước thất bại."));
+    } finally {
+      setSavingPackage(false);
+    }
+  };
+
+  const handleConfirmAction = async () => {
+    if (confirmType === "DELETE_ORG") {
+      const orgsToDelete =
+        targetOrgs.length > 0 ? targetOrgs : targetOrg ? [targetOrg] : [];
+
+      if (orgsToDelete.length > 0) {
+        const results = await Promise.allSettled(
+          orgsToDelete.map((item) => organizationApi.delete(item.id)),
+        );
+
+        const deletedIds: string[] = [];
+        const failedMessages: string[] = [];
+
+        results.forEach((result, idx) => {
+          const orgItem = orgsToDelete[idx];
+          if (result.status === "fulfilled") {
+            if (result.value.success) {
+              deletedIds.push(orgItem.id);
+            } else {
+              failedMessages.push(
+                `${orgItem.name}: ${result.value.message || "Xóa thất bại"}`,
+              );
+            }
+          } else {
+            failedMessages.push(
+              `${orgItem.name}: ${getApiErrorMessage(result.reason, "Xóa thất bại")}`,
+            );
+          }
+        });
+
+        if (deletedIds.length > 0) {
+          message.success(
+            deletedIds.length === 1
+              ? "Xóa tổ chức thành công!"
+              : `Đã xóa ${deletedIds.length} tổ chức thành công!`,
+          );
+          const deletedSet = new Set(deletedIds);
+          setOrganizations((prev) =>
+            prev.filter((item) => !deletedSet.has(item.id)),
+          );
+          setSelectedRowKeys((prev) =>
+            prev.filter((key) => !deletedSet.has(String(key))),
+          );
+          if (selectedOrg && deletedSet.has(selectedOrg.id)) {
             setSelectedOrg(null);
             setSearchParams({});
           }
-          await fetchOrganizations();
-        } else {
-          message.error(res?.message || "Không thể xóa tổ chức.");
         }
-      } catch (err: any) {
-        console.error("Lỗi khi xóa tổ chức:", err);
-        message.error(err?.message || "Đã xảy ra lỗi khi xóa tổ chức.");
+
+        if (failedMessages.length > 0) {
+          message.error(failedMessages[0]);
+        }
       }
     } else if (confirmType === "CANCEL_ORG" && targetOrg) {
       try {
         const res = await organizationApi.update(targetOrg.id, {
           organizationName: targetOrg.name,
+          taxCode: targetOrg.taxCode || "",
+          address: targetOrg.address || "",
           status: "Hủy bỏ",
         });
 
-        if (res?.success) {
-          message.success("Đã hủy bỏ tổ chức");
-          await fetchOrganizations();
+        if (res.success) {
+          message.success("Hủy bỏ tổ chức thành công!");
+          setOrganizations((prev) =>
+            prev.map((item) =>
+              item.id === targetOrg.id
+                ? {
+                    ...item,
+                    status: "darkRed",
+                    statusLabel: "Hủy bỏ tổ chức",
+                  }
+                : item,
+            ),
+          );
+          if (selectedOrg?.id === targetOrg.id) {
+            setSelectedOrg((prev) =>
+              prev
+                ? { ...prev, status: "darkRed", statusLabel: "Hủy bỏ tổ chức" }
+                : null,
+            );
+          }
         } else {
-          message.error(res?.message || "Không thể hủy bỏ tổ chức.");
+          message.error(res.message || "Hủy bỏ tổ chức thất bại.");
         }
-      } catch (err: any) {
-        console.error("Lỗi khi hủy bỏ tổ chức:", err);
-        message.error(err?.message || "Đã xảy ra lỗi khi hủy bỏ tổ chức.");
+      } catch (error) {
+        message.error(
+          error instanceof Error ? error.message : "Hủy bỏ tổ chức thất bại.",
+        );
       }
+    } else if (confirmType === "RENEW_PACKAGE" && targetOrg) {
+      const sub =
+        subscriptions.find(
+          (s) =>
+            s.organizationId === targetOrg.id && s.status === "Đang hoạt động",
+        ) || subscriptions.find((s) => s.organizationId === targetOrg.id);
+
+      if (!sub) {
+        message.warning("Tổ chức này chưa có gói cước để gia hạn.");
+      } else {
+        try {
+          const pkg = sub.packageId
+            ? packagesList.find((p) => p.id === sub.packageId)
+            : undefined;
+          const monthsToAdd = Math.max(
+            1,
+            pkg?.durationMonths || sub.customDurationMonths || 1,
+          );
+          const baseEnd = dayjs(sub.endDate).isAfter(dayjs())
+            ? dayjs(sub.endDate)
+            : dayjs();
+          const newEndIso = baseEnd.add(monthsToAdd, "month").toISOString();
+
+          const res = await subscriptionApi.update(sub.id, {
+            packageId: sub.packageId ?? null,
+            startDate: sub.startDate,
+            endDate: newEndIso,
+            status: "Đang hoạt động",
+            customStorageGB: sub.customStorageGB ?? null,
+            customMaxDevices: sub.customMaxDevices ?? null,
+            customDurationMonths: sub.customDurationMonths ?? null,
+            customPrice: sub.customPrice ?? null,
+            customPackageName: sub.customPackageName ?? null,
+            actualPrice: sub.actualPrice,
+            notes: sub.notes ?? null,
+          });
+
+          if (res.success) {
+            message.success(
+              `Gia hạn gói cước cho tổ chức "${targetOrg.name}" thêm ${monthsToAdd} tháng thành công!`,
+            );
+            await fetchOrganizations();
+          } else {
+            message.error(res.message || "Gia hạn gói cước thất bại.");
+          }
+        } catch (error) {
+          message.error(
+            getApiErrorMessage(error, "Gia hạn gói cước thất bại."),
+          );
+        }
+      }
+    } else if (confirmType === "CANCEL_PACKAGE_CHANGE" && pendingCancelChange) {
+      try {
+        const res = await packageChangeApi.cancel(
+          pendingCancelChange.subscriptionId,
+          pendingCancelChange.changeId,
+        );
+        if (res.success) {
+          message.success(res.message || "Đã hủy lịch đổi gói!");
+          setPendingChange(null);
+          if (selectedOrg?.id) {
+            await fetchPendingPackageChange(selectedOrg.id);
+          }
+        } else {
+          message.error(res.message || "Hủy lịch đổi gói thất bại.");
+        }
+      } catch (error) {
+        message.error(
+          getApiErrorMessage(error, "Hủy lịch đổi gói thất bại."),
+        );
+      }
+      setPendingCancelChange(null);
     }
 
     setConfirmType(null);
     setTargetOrg(null);
+    setTargetOrgs([]);
   };
 
   const orgColumns = [
@@ -493,6 +1184,7 @@ const OrganizationsPage: React.FC = () => {
         />
       ),
     },
+
     {
       title: "Thao tác",
       key: "actions",
@@ -509,8 +1201,18 @@ const OrganizationsPage: React.FC = () => {
             {
               key: "renew",
               icon: <FilePlus />,
-              tooltip: "Gia hạn / Đổi gói",
-              onClick: () => setIsPackageModalOpen(true),
+              tooltip: "Gia hạn gói",
+              onClick: () => {
+                setTargetOrg(record);
+                if (
+                  record.status === "darkRed" ||
+                  record.statusLabel?.toLowerCase().includes("hủy")
+                ) {
+                  setConfirmType("PACKAGE_INACTIVE");
+                } else {
+                  setConfirmType("RENEW_PACKAGE");
+                }
+              },
             },
             {
               key: "cancel",
@@ -520,12 +1222,6 @@ const OrganizationsPage: React.FC = () => {
                 setTargetOrg(record);
                 setConfirmType("CANCEL_ORG");
               },
-            },
-            {
-              key: "list",
-              icon: <Menu />,
-              tooltip: "Danh sách địa bàn",
-              onClick: () => handleSelectOrg(record),
             },
             {
               key: "info",
@@ -544,7 +1240,10 @@ const OrganizationsPage: React.FC = () => {
       case "DELETE_ORG":
         return {
           title: "Xác nhận xóa tổ chức",
-          description: "Tổ chức này sẽ bị xóa khỏi hệ thống và không thể khôi phục.",
+          description:
+            targetOrgs.length > 1
+              ? `${targetOrgs.length} tổ chức đã chọn sẽ bị xóa và không thể khôi phục.`
+              : "Tổ chức này sẽ bị xóa và không thể khôi phục.",
           type: "delete" as const,
           icon: <Trash2 size={42} />,
           confirmText: "Tiếp tục",
@@ -556,7 +1255,7 @@ const OrganizationsPage: React.FC = () => {
           description: (
             <>
               Gói cước <strong>{targetOrg?.packageInfo || "—"}</strong> sẽ bị
-              hủy và trạng thái của tổ chức sẽ chuyển sang Hủy bỏ.
+              hủy và dữ liệu sẽ bị xóa sau khi hủy bỏ tổ chức.
             </>
           ),
           type: "delete" as const,
@@ -570,12 +1269,16 @@ const OrganizationsPage: React.FC = () => {
           description: (
             <>
               Gói cước <strong>{targetOrg?.packageInfo || "—"}</strong> sẽ được
-              tiếp tục gia hạn. Vui lòng xác nhận để tiếp tục.
+              tiếp tục gia hạn
+              {targetOrg?.effectiveDate && targetOrg?.expiryDate
+                ? ` từ ngày ${targetOrg.effectiveDate} đến ngày ${targetOrg.expiryDate}`
+                : ""}
+              . Vui lòng xác nhận để tiếp tục.
             </>
           ),
           type: "restart" as const,
           icon: <FilePlus size={42} />,
-          confirmText: "Tiếp tục",
+          confirmText: "Gia hạn",
         };
 
       case "PACKAGE_INACTIVE":
@@ -624,7 +1327,6 @@ const OrganizationsPage: React.FC = () => {
     <div className="org-page-wrapper">
       {!selectedOrg ? (
         <div className="org-list-container">
-          {/* 2 Thẻ thống kê tổng quan */}
           <div className="org-summary-cards">
             <div className="org-stat-card org-stat-card--pink">
               <div className="org-stat-card__value">{organizations.length}</div>
@@ -632,12 +1334,16 @@ const OrganizationsPage: React.FC = () => {
             </div>
 
             <div className="org-stat-card org-stat-card--blue">
-              <div className="org-stat-card__value">{totalDistricts}</div>
+              <div className="org-stat-card__value">
+                {organizations.reduce(
+                  (acc, curr) => acc + (Number(curr.districtCount) || 0),
+                  0,
+                )}
+              </div>
               <div className="org-stat-card__label">Tổng số địa bàn</div>
             </div>
           </div>
 
-          {/* Bộ lọc */}
           <div className="org-filter-container">
             <AppFilter showActions={false} gap={16} className="org-filter">
               <AppFilterField width="100%" className="org-filter-status">
@@ -664,10 +1370,10 @@ const OrganizationsPage: React.FC = () => {
 
                 <AppDateRangePicker
                   width="100%"
+                  value={effectiveDateRange}
+                  onChange={setEffectiveDateRange}
                   startPlaceholder="02/02/2000"
                   endPlaceholder="00/00/0000"
-                  value={effectiveDateRange}
-                  onChange={(val) => setEffectiveDateRange(val)}
                 />
               </AppFilterField>
 
@@ -676,10 +1382,10 @@ const OrganizationsPage: React.FC = () => {
 
                 <AppDateRangePicker
                   width="100%"
+                  value={expiryDateRange}
+                  onChange={setExpiryDateRange}
                   startPlaceholder="02/02/2000"
                   endPlaceholder="00/00/0000"
-                  value={expiryDateRange}
-                  onChange={(val) => setExpiryDateRange(val)}
                 />
               </AppFilterField>
 
@@ -696,44 +1402,24 @@ const OrganizationsPage: React.FC = () => {
             </AppFilter>
           </div>
 
-          {/* Bảng danh sách tổ chức */}
           <div className="org-table-section">
             <h3 className="org-table-title">Danh sách tổ chức</h3>
             <div className="org-table-wrapper">
-              {loading ? (
-                <div style={{ textAlign: "center", padding: "40px" }}>
-                  <Spin tip="Đang tải dữ liệu tổ chức..." />
-                </div>
-              ) : (
-                <AppTable
-                  className="org-table"
-                  columns={orgColumns}
-                  dataSource={filteredOrganizations}
-                  rowKey="id"
-                  selectable
-                  rowSelection={{
-                    selectedRowKeys,
-                    onChange: (keys) => setSelectedRowKeys([...keys]),
-                  }}
-                  pagination={{
-                    pageSize: 7,
-                    showSizeChanger: true,
-                    pageSizeOptions: ["7", "10", "20", "50"],
-                  }}
-                />
-              )}
+              <AppTable
+                className="org-table"
+                columns={orgColumns}
+                dataSource={filteredOrganizations}
+                rowKey="id"
+                loading={loading}
+                selectable
+                rowSelection={{
+                  selectedRowKeys,
+                  onChange: (keys) => setSelectedRowKeys([...keys]),
+                }}
+                scroll={{ x: "max-content" }}
+                pagination={{ pageSize: 10 }}
+              />
             </div>
-            {selectedRowKeys.length > 0 && (
-              <div
-                style={{
-                  color: "#ff7a45",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  marginTop: 8,
-                }}>
-                {String(selectedRowKeys.length).padStart(2, "0")} tổ chức đã được chọn
-              </div>
-            )}
           </div>
         </div>
       ) : (
@@ -742,39 +1428,71 @@ const OrganizationsPage: React.FC = () => {
           onBack={handleBackFromDetail}
           onEdit={() => setIsEditModalOpen(true)}
           onChangePackage={() => setIsPackageModalOpen(true)}
+          onRenewPackage={() => {
+            setTargetOrg(selectedOrg);
+            if (
+              selectedOrg.status === "darkRed" ||
+              selectedOrg.statusLabel?.toLowerCase().includes("hủy")
+            ) {
+              setConfirmType("PACKAGE_INACTIVE");
+            } else {
+              setConfirmType("RENEW_PACKAGE");
+            }
+          }}
+          pendingChange={pendingChange}
+          transactions={orgTransactions}
+          onCancelPackageChange={(changeId) => {
+            if (!pendingChange) return;
+            setPendingCancelChange({
+              subscriptionId: pendingChange.subscriptionId,
+              changeId,
+            });
+            setTargetOrg({
+              ...selectedOrg,
+              packageInfo: pendingChange.capacityLabel,
+            });
+            setConfirmType("CANCEL_PACKAGE_CHANGE");
+          }}
         />
       )}
 
-      {/* Modal tạo tổ chức */}
       <OrganizationForm
         open={isCreateModalOpen}
         mode="create"
         onClose={() => setIsCreateModalOpen(false)}
-        onSubmit={async (data) => {
-          await handleCreateOrganization(data);
-          setIsCreateModalOpen(false);
+        onSubmit={(data) => {
+          handleCreateOrganization(data);
         }}
       />
 
-      {/* Modal sửa tổ chức */}
       <OrganizationForm
         open={isEditModalOpen}
         mode="edit"
         initialData={selectedOrg}
         onClose={() => setIsEditModalOpen(false)}
-        onSubmit={async (data) => {
-          await handleEditOrganization(data);
-          setIsEditModalOpen(false);
+        onSubmit={(data) => {
+          handleEditOrganization(data);
         }}
       />
 
-      {/* Modal gói cước */}
       <OrganizationPackage
         open={isPackageModalOpen}
         onClose={() => setIsPackageModalOpen(false)}
+        onSave={handleSavePackage}
+        saving={savingPackage}
+        currentSubscription={
+          selectedOrg
+            ? subscriptions.find(
+                (s) =>
+                  s.organizationId === selectedOrg.id &&
+                  s.status === "Đang hoạt động",
+              ) ||
+              subscriptions.find((s) => s.organizationId === selectedOrg.id) ||
+              null
+            : null
+        }
       />
 
-      {/* Modal xác nhận thao tác */}
       {confirmType && (
         <AppConfirmModal
           open={confirmType !== null}

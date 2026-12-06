@@ -1,8 +1,12 @@
 import React, { useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
-
+import { message } from "antd";
+import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 import "./OrganizationPackage.css";
+
+import { packageApi } from "../../../../../api/packageApi";
+import type { SubscriptionDto } from "../../../../../api/subscriptionApi";
 
 import AppModal from "../../../../../components/common/AppModal";
 import AppButton from "../../../../../components/common/AppButton";
@@ -13,7 +17,9 @@ import AppDatePicker from "../../../../../components/common/AppDatePicker";
 interface Props {
   open: boolean;
   onClose: () => void;
-  onSave?: (data: PackageFormData) => void;
+  onSave?: (data: PackageFormData) => void | Promise<void>;
+  saving?: boolean;
+  currentSubscription?: SubscriptionDto | null;
 }
 
 type PackageMode = "available" | "custom";
@@ -26,17 +32,22 @@ interface AvailablePackage {
   duration: number;
   durationUnit: DurationUnit;
   price: number;
+  maxDevices: number;
 }
 
-interface PackageFormData {
+export interface PackageFormData {
   mode: PackageMode;
   packageId?: string;
+  packageName?: string;
   capacity: string;
   duration: number;
   durationUnit: DurationUnit;
   effectiveDate: string;
   expiryDate: string;
   price: number;
+  maxDevices?: number;
+  bonusDays?: number;
+  amountDue?: number;
 }
 
 interface FormErrors {
@@ -46,8 +57,6 @@ interface FormErrors {
   effectiveDate?: string;
   price?: string;
 }
-
-const AVAILABLE_PACKAGES: AvailablePackage[] = [];
 
 const formatMoney = (value: number): string => {
   return new Intl.NumberFormat("vi-VN").format(value);
@@ -67,7 +76,17 @@ const calculateExpiryDate = (
   return startDate.add(duration, unit === "year" ? "year" : "month");
 };
 
-const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
+const OrganizationPackage: React.FC<Props> = ({
+  open,
+  onClose,
+  onSave,
+  saving = false,
+  currentSubscription = null,
+}) => {
+  const [availablePackages, setAvailablePackages] = useState<
+    AvailablePackage[]
+  >([]);
+  const [loadingPackages, setLoadingPackages] = useState(false);
   const [mode, setMode] = useState<PackageMode>("available");
   const [packageId, setPackageId] = useState<string>();
   const [capacity, setCapacity] = useState("");
@@ -77,7 +96,7 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
   const [price, setPrice] = useState("");
   const [errors, setErrors] = useState<FormErrors>({});
 
-  const selectedPackage = AVAILABLE_PACKAGES.find(
+  const selectedPackage = availablePackages.find(
     (item) => item.id === packageId,
   );
 
@@ -105,6 +124,71 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
     currentDurationUnit,
   );
 
+  const quoteSummary = (() => {
+    if (!currentSubscription || !effectiveDate || currentPrice <= 0) {
+      return {
+        discount: 0,
+        amountDue: currentPrice,
+        bonusDays: 0,
+      };
+    }
+
+    const oldPkg = currentSubscription.packageId
+      ? availablePackages.find((p) => p.id === currentSubscription.packageId)
+      : undefined;
+    const oldTotal = oldPkg
+      ? oldPkg.price
+      : Number(currentSubscription.customPrice ?? currentSubscription.actualPrice ?? 0);
+
+    const oldStart = dayjs(currentSubscription.startDate).startOf("day");
+    const oldEnd = dayjs(currentSubscription.endDate).startOf("day");
+    const oldDays = Math.max(0, oldEnd.diff(oldStart, "day"));
+
+    const newMonths =
+      currentDurationUnit === "year" ? currentDuration * 12 : currentDuration;
+    const newStart = effectiveDate.startOf("day");
+    const newDays =
+      newMonths > 0
+        ? Math.max(1, newStart.add(newMonths, "month").diff(newStart, "day"))
+        : 0;
+
+    if (oldDays <= 0 || newDays <= 0 || oldTotal <= 0) {
+      return {
+        discount: 0,
+        amountDue: currentPrice,
+        bonusDays: 0,
+      };
+    }
+
+    const usedDays = Math.min(
+      oldDays,
+      Math.max(0, newStart.diff(oldStart, "day")),
+    );
+    const credit = Math.max(0, oldTotal - usedDays * (oldTotal / oldDays));
+    const oldDaily = oldTotal / oldDays;
+    const newDaily = currentPrice / newDays;
+
+    if (newDaily < oldDaily) {
+      const bonusDays = newDaily <= 0 ? 0 : Math.floor(credit / newDaily);
+      return { discount: 0, amountDue: 0, bonusDays };
+    }
+
+    if (newDaily > oldDaily) {
+      const discount = Math.round(credit);
+      return {
+        discount,
+        amountDue: Math.max(0, Math.round(currentPrice - discount)),
+        bonusDays: 0,
+      };
+    }
+
+    return {
+      discount: 0,
+      amountDue: currentPrice,
+      bonusDays: 0,
+    };
+  })();
+
   useEffect(() => {
     if (!open) return;
 
@@ -113,27 +197,45 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
     setCapacity("");
     setDuration("");
     setDurationUnit("month");
-    setEffectiveDate(null);
+    setEffectiveDate(dayjs());
     setPrice("");
     setErrors({});
+
+    let active = true;
+    const loadPackages = async () => {
+      try {
+        setLoadingPackages(true);
+        const res = await packageApi.getAll();
+        if (active && res.success && Array.isArray(res.data)) {
+          const mapped: AvailablePackage[] = res.data
+            .filter((pkg) => !pkg.isCustom && pkg.isActive)
+            .map((pkg) => ({
+              id: pkg.id,
+              name: pkg.packageName,
+              capacity: String(pkg.maxStorageGB),
+              duration: pkg.durationMonths,
+              durationUnit: "month" as const,
+              price: Number(pkg.pricePerMonth) * (pkg.durationMonths || 1),
+              maxDevices: pkg.maxDevices,
+            }));
+          setAvailablePackages(mapped);
+        }
+      } catch {
+        if (active) {
+          message.error("Không thể tải danh sách gói cước.");
+        }
+      } finally {
+        if (active) {
+          setLoadingPackages(false);
+        }
+      }
+    };
+
+    void loadPackages();
+    return () => {
+      active = false;
+    };
   }, [open]);
-
-  const handleModeChange = (value: PackageMode) => {
-    setMode(value);
-    setErrors({});
-  };
-
-  const handleCapacityChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const value = event.target.value.replace(/[^\d]/g, "");
-    setCapacity(value);
-    setErrors((prev) => ({ ...prev, capacity: undefined }));
-  };
-
-  const handleDurationChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const value = event.target.value.replace(/[^\d]/g, "");
-    setDuration(value);
-    setErrors((prev) => ({ ...prev, duration: undefined }));
-  };
 
   const handlePriceChange = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value.replace(/[^\d]/g, "");
@@ -144,8 +246,15 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
   const validateForm = (): boolean => {
     const nextErrors: FormErrors = {};
 
-    if (isAvailable && !packageId) {
-      nextErrors.packageId = "Vui lòng chọn gói cước";
+    if (isAvailable) {
+      if (!packageId) {
+        nextErrors.packageId = "Vui lòng chọn gói cước";
+      } else if (
+        currentSubscription?.packageId &&
+        packageId === currentSubscription.packageId
+      ) {
+        nextErrors.packageId = "Không được chọn trùng gói cước đang sử dụng";
+      }
     }
 
     if (!isAvailable) {
@@ -160,10 +269,23 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
       if (!price || parseMoney(price) <= 0) {
         nextErrors.price = "Vui lòng nhập giá tiền hợp lệ";
       }
+
+      const durMonths =
+        durationUnit === "year" ? Number(duration) * 12 : Number(duration);
+      if (
+        currentSubscription &&
+        !currentSubscription.packageId &&
+        Number(capacity) === currentSubscription.customStorageGB &&
+        durMonths === currentSubscription.customDurationMonths
+      ) {
+        nextErrors.capacity = "Không được chọn trùng gói cước đang sử dụng";
+      }
     }
 
     if (!effectiveDate) {
       nextErrors.effectiveDate = "Vui lòng chọn thời gian hiệu lực";
+    } else if (effectiveDate.isBefore(dayjs(), "day")) {
+      nextErrors.effectiveDate = "Không được chọn ngày trong quá khứ";
     }
 
     setErrors(nextErrors);
@@ -171,24 +293,36 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSave = () => {
-    if (!validateForm() || !effectiveDate || !expiryDate) {
+  const finalExpiryDate =
+    expiryDate && quoteSummary.bonusDays > 0
+      ? expiryDate.add(quoteSummary.bonusDays, "day")
+      : expiryDate;
+
+  const handleSave = async () => {
+    if (!validateForm() || !effectiveDate || !finalExpiryDate) {
       return;
     }
 
     const payload: PackageFormData = {
       mode,
       packageId: isAvailable ? packageId : undefined,
+      packageName: isAvailable ? selectedPackage?.name : undefined,
       capacity: currentCapacity,
       duration: currentDuration,
       durationUnit: currentDurationUnit,
       effectiveDate: effectiveDate.format("DD/MM/YYYY"),
-      expiryDate: expiryDate.format("DD/MM/YYYY"),
+      expiryDate: finalExpiryDate.format("DD/MM/YYYY"),
       price: currentPrice,
+      maxDevices: isAvailable ? selectedPackage?.maxDevices : 10,
+      bonusDays: quoteSummary.bonusDays,
+      amountDue: quoteSummary.amountDue,
     };
 
-    onSave?.(payload);
-    onClose();
+    if (onSave) {
+      await onSave(payload);
+    } else {
+      onClose();
+    }
   };
 
   return (
@@ -199,170 +333,104 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
       onCancel={onClose}
       footer={
         <div className="org-pkg-footer">
-          <AppButton variant="outline" width={120} onClick={onClose}>
+          <AppButton
+            variant="outline"
+            width={120}
+            onClick={onClose}
+            disabled={saving}>
             Hủy
           </AppButton>
 
-          <AppButton variant="primary" width={120} onClick={handleSave}>
+          <AppButton
+            variant="primary"
+            width={120}
+            onClick={handleSave}
+            loading={saving}>
             Lưu
           </AppButton>
         </div>
       }>
       <div className="org-pkg-modal">
-        <div className="org-pkg-radio-group">
-          <label className="org-pkg-radio-label">
-            <input
-              type="radio"
-              name="organizationPackageMode"
-              className="org-pkg-radio"
-              checked={isAvailable}
-              onChange={() => handleModeChange("available")}
-            />
-            <span>Gói có sẵn</span>
+        <div className="org-pkg-field org-pkg-field--half">
+          <label className="org-pkg-label">
+            Gói cước
+            <sup className="org-pkg-required">*</sup>
           </label>
 
-          <label className="org-pkg-radio-label">
-            <input
-              type="radio"
-              name="organizationPackageMode"
-              className="org-pkg-radio"
-              checked={!isAvailable}
-              onChange={() => handleModeChange("custom")}
-            />
-            <span>Gói khác</span>
-          </label>
+          <AppSelect
+            width="100%"
+            placeholder={
+              loadingPackages ? "Đang tải gói cước..." : "Chọn gói cước"
+            }
+            loading={loadingPackages}
+            value={packageId}
+            onChange={(value) => {
+              setPackageId(
+                value === undefined || value === null
+                  ? undefined
+                  : String(value),
+              );
+              setErrors((prev) => ({
+                ...prev,
+                packageId: undefined,
+              }));
+            }}
+            options={availablePackages.map((item) => {
+              const isCurrent = item.id === currentSubscription?.packageId;
+              return {
+                label: isCurrent
+                  ? `${item.name} (Đang sử dụng)`
+                  : item.name,
+                value: item.id,
+                disabled: isCurrent,
+              };
+            })}
+          />
+
+          {errors.packageId && (
+            <span className="org-pkg-error">{errors.packageId}</span>
+          )}
         </div>
 
-        {isAvailable ? (
-          <>
-            <div className="org-pkg-field org-pkg-field--half">
-              <label className="org-pkg-label">
-                Gói cước
-                <sup className="org-pkg-required">*</sup>
-              </label>
+        <div className="org-pkg-grid-2">
+          <div className="org-pkg-field">
+            <label className="org-pkg-label">
+              Dung lượng
+              <sup className="org-pkg-required">*</sup>
+            </label>
 
-              <AppSelect
-                width="100%"
-                placeholder="Chọn gói cước"
-                value={packageId}
-                onChange={(value) => {
-                  setPackageId(
-                    value === undefined || value === null
-                      ? undefined
-                      : String(value),
-                  );
-                  setErrors((prev) => ({
-                    ...prev,
-                    packageId: undefined,
-                  }));
-                }}
-                options={AVAILABLE_PACKAGES.map((item) => ({
-                  label: item.name,
-                  value: item.id,
-                }))}
-              />
+            <AppInput
+              width="100%"
+              value={
+                selectedPackage ? `${selectedPackage.capacity} GB` : ""
+              }
+              placeholder="Dung lượng"
+              disabled
+            />
+          </div>
 
-              {errors.packageId && (
-                <span className="org-pkg-error">{errors.packageId}</span>
-              )}
-            </div>
+          <div className="org-pkg-field">
+            <label className="org-pkg-label">
+              Thời hạn
+              <sup className="org-pkg-required">*</sup>
+            </label>
 
-            <div className="org-pkg-grid-2">
-              <div className="org-pkg-field">
-                <label className="org-pkg-label">
-                  Dung lượng
-                  <sup className="org-pkg-required">*</sup>
-                </label>
-
-                <AppInput
-                  width="100%"
-                  value={
-                    selectedPackage ? `${selectedPackage.capacity} GB` : ""
-                  }
-                  placeholder="Dung lượng"
-                  disabled
-                />
-              </div>
-
-              <div className="org-pkg-field">
-                <label className="org-pkg-label">
-                  Thời hạn
-                  <sup className="org-pkg-required">*</sup>
-                </label>
-
-                <AppInput
-                  width="100%"
-                  value={
-                    selectedPackage
-                      ? `${selectedPackage.duration} ${
-                          selectedPackage.durationUnit === "year"
-                            ? "Năm"
-                            : "Tháng"
-                        }`
-                      : ""
-                  }
-                  placeholder="Thời hạn"
-                  disabled
-                />
-              </div>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="org-pkg-field org-pkg-field--half">
-              <label className="org-pkg-label">
-                Dung lượng
-                <sup className="org-pkg-required">*</sup>
-              </label>
-
-              <AppInput
-                width="100%"
-                placeholder="Nhập số GB"
-                value={capacity}
-                onChange={handleCapacityChange}
-                suffix="GB"
-              />
-
-              {errors.capacity && (
-                <span className="org-pkg-error">{errors.capacity}</span>
-              )}
-            </div>
-
-            <div className="org-pkg-field">
-              <label className="org-pkg-label">
-                Thời hạn
-                <sup className="org-pkg-required">*</sup>
-              </label>
-
-              <div className="org-pkg-grid-2">
-                <AppSelect
-                  width="100%"
-                  placeholder="Chọn loại"
-                  value={durationUnit}
-                  onChange={(value) => {
-                    setDurationUnit(value as DurationUnit);
-                  }}
-                  options={[
-                    { label: "Tháng", value: "month" },
-                    { label: "Năm", value: "year" },
-                  ]}
-                />
-
-                <AppInput
-                  width="100%"
-                  placeholder="Nhập thời hạn"
-                  value={duration}
-                  onChange={handleDurationChange}
-                  suffix={durationUnit === "year" ? "Năm" : "Tháng"}
-                />
-              </div>
-
-              {errors.duration && (
-                <span className="org-pkg-error">{errors.duration}</span>
-              )}
-            </div>
-          </>
-        )}
+            <AppInput
+              width="100%"
+              value={
+                selectedPackage
+                  ? `${selectedPackage.duration} ${
+                      selectedPackage.durationUnit === "year"
+                        ? "Năm"
+                        : "Tháng"
+                    }`
+                  : ""
+              }
+              placeholder="Thời hạn"
+              disabled
+            />
+          </div>
+        </div>
 
         <div className="org-pkg-grid-2">
           <div className="org-pkg-field">
@@ -374,6 +442,9 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
             <AppDatePicker
               width="100%"
               value={effectiveDate}
+              disabledDate={(current) =>
+                Boolean(current && current.isBefore(dayjs().startOf("day")))
+              }
               onChange={(value) => {
                 setEffectiveDate(value);
                 setErrors((prev) => ({
@@ -381,7 +452,7 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
                   effectiveDate: undefined,
                 }));
               }}
-              placeholder="12/12/2023"
+              placeholder="DD/MM/YYYY"
             />
 
             {errors.effectiveDate && (
@@ -394,8 +465,8 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
 
             <AppInput
               width="100%"
-              value={expiryDate ? expiryDate.format("DD/MM/YYYY") : ""}
-              placeholder="12/12/2023"
+              value={finalExpiryDate ? finalExpiryDate.format("DD/MM/YYYY") : ""}
+              placeholder="DD/MM/YYYY"
               disabled
             />
           </div>
@@ -429,13 +500,21 @@ const OrganizationPackage: React.FC<Props> = ({ open, onClose, onSave }) => {
           )}
         </div>
 
-        {!isAvailable && (
+        {(currentPrice > 0 || quoteSummary.discount > 0 || quoteSummary.bonusDays > 0) && (
           <div className="org-pkg-summary">
-            <div>- 100.000 VND</div>
-            <div className="org-pkg-summary-total">
-              Tổng thực thu{" "}
-              {formatMoney(Math.max(0, parseMoney(price) - 100000))} VND
-            </div>
+            {quoteSummary.bonusDays > 0 ? (
+              <>
+                <div>+ {quoteSummary.bonusDays} ngày sử dụng (Hạ gói)</div>
+                <div className="org-pkg-summary-total">Tổng thực thu 0 VND</div>
+              </>
+            ) : (
+              <>
+                <div>- {formatMoney(quoteSummary.discount)} VND</div>
+                <div className="org-pkg-summary-total">
+                  Tổng thực thu {formatMoney(quoteSummary.amountDue)} VND
+                </div>
+              </>
+            )}
           </div>
         )}
 
