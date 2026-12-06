@@ -15,6 +15,39 @@ export interface SubscriptionItem {
   customPackageName?: string | null;
   actualPrice: number;
   notes?: string | null;
+  createdAt?: string;
+  updatedAt?: string | null;
+}
+
+export type SubscriptionDto = SubscriptionItem;
+
+export interface CreateSubscriptionDto {
+  organizationId: string;
+  packageId?: string | null;
+  startDate: string;
+  endDate: string;
+  status?: string;
+  customStorageGB?: number | null;
+  customMaxDevices?: number | null;
+  customDurationMonths?: number | null;
+  customPrice?: number | null;
+  customPackageName?: string | null;
+  actualPrice: number;
+  notes?: string | null;
+}
+
+export interface UpdateSubscriptionDto {
+  packageId?: string | null;
+  startDate: string;
+  endDate: string;
+  status: string;
+  customStorageGB?: number | null;
+  customMaxDevices?: number | null;
+  customDurationMonths?: number | null;
+  customPrice?: number | null;
+  customPackageName?: string | null;
+  actualPrice: number;
+  notes?: string | null;
 }
 
 export interface PackageItem {
@@ -34,6 +67,39 @@ export interface OrganizationQuota {
   maxStorageGB: number;
 }
 export const subscriptionApi = {
+  getAll: async (): Promise<ApiResponse<SubscriptionDto[]>> => {
+    const response =
+      await axiosInstance.get<ApiResponse<SubscriptionDto[]>>("/Subscriptions");
+    return response.data;
+  },
+
+  getById: async (id: string): Promise<ApiResponse<SubscriptionDto>> => {
+    const response = await axiosInstance.get<ApiResponse<SubscriptionDto>>(
+      `/Subscriptions/${id}`,
+    );
+    return response.data;
+  },
+
+  create: async (
+    data: CreateSubscriptionDto,
+  ): Promise<ApiResponse<SubscriptionDto>> => {
+    const response = await axiosInstance.post<ApiResponse<SubscriptionDto>>(
+      "/Subscriptions",
+      data,
+    );
+    return response.data;
+  },
+
+  update: async (
+    id: string,
+    data: UpdateSubscriptionDto,
+  ): Promise<ApiResponse<SubscriptionDto>> => {
+    const response = await axiosInstance.put<ApiResponse<SubscriptionDto>>(
+      `/Subscriptions/${id}`,
+      data,
+    );
+    return response.data;
+  },
   // Lấy toàn bộ danh sách đăng ký thuê bao
   getSubscriptions: async (): Promise<SubscriptionItem[]> => {
     try {

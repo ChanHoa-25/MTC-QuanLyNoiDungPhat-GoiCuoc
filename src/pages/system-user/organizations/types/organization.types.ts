@@ -11,6 +11,7 @@ export interface OrganizationItem {
   status: "active" | "inactive" | "expired" | "pending" | string;
   statusLabel: string;
   taxCode?: string;
+  address?: string;
   representativeLastName?: string;
   representativeFirstName?: string;
   phone?: string;
