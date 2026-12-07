@@ -1,0 +1,184 @@
+.upgrade-packages {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  font-family: "Open Sans", Arial, sans-serif;
+  box-sizing: border-box;
+}
+
+.upgrade-packages-title {
+  flex-shrink: 0;
+  margin: 0 0 12px;
+  color: #f26d21;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+}
+
+.upgrade-packages-filters {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  margin-bottom: 16px;
+}
+
+.upgrade-packages-filter-field {
+  display: flex;
+  flex-direction: column;
+  width: 180px;
+  min-width: 0;
+}
+
+.upgrade-packages-filter-search {
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  min-width: 0;
+}
+
+.upgrade-packages-filter-field label,
+.upgrade-packages-filter-search label {
+  display: block;
+  margin-bottom: 8px;
+  color: #595959;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.upgrade-packages-filter-field .app-select,
+.upgrade-packages-filter-search .app-search {
+  width: 100%;
+  max-width: 100%;
+}
+
+.upgrade-packages-table-area {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.upgrade-packages-table {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.upgrade-packages-table > .ant-table-wrapper {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.upgrade-packages-table .ant-table {
+  background: transparent;
+  font-size: 12px;
+}
+
+.upgrade-packages-table .ant-table-content {
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: thin;
+}
+
+.upgrade-packages-table .ant-table-thead > tr > th {
+  height: 40px;
+  padding: 8px;
+  background: #fbe2d3;
+  color: #f26d21;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: normal;
+  box-sizing: border-box;
+}
+
+.upgrade-packages-table .ant-table-tbody > tr > td {
+  height: 44px;
+  padding: 4px 8px;
+  border-bottom: 5px solid #ffffff;
+  background: #f8f8f8;
+  color: #777777;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.upgrade-packages-table .ant-table-tbody > tr:nth-child(even) > td {
+  background: #fafafa;
+}
+
+.upgrade-packages-table .ant-table-tbody > tr.ant-table-row-selected > td {
+  background: #fff1e8;
+}
+
+.upgrade-packages-table .ant-table-selection-column {
+  width: 40px;
+  min-width: 40px;
+  max-width: 40px;
+}
+
+.upgrade-packages-table .ant-table-thead > tr > th:first-child,
+.upgrade-packages-table .ant-table-tbody > tr > td:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.upgrade-packages-table .ant-table-thead > tr > th:last-child,
+.upgrade-packages-table .ant-table-tbody > tr > td:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.upgrade-packages-actions {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+.upgrade-packages-table > .app-pagination {
+  flex-shrink: 0;
+  min-height: 48px;
+  margin-top: auto;
+  padding: 16px 0 0;
+  background: #ffffff;
+}
+
+.upgrade-packages-error {
+  flex-shrink: 0;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid #ffccc7;
+  border-radius: 6px;
+  background: #fff2f0;
+  color: #ff4d4f;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+@media (max-width: 900px) {
+  .upgrade-packages-filter-search {
+    width: 280px;
+  }
+}
+
+@media (max-width: 600px) {
+  .upgrade-packages-filters {
+    flex-wrap: wrap;
+  }
+
+  .upgrade-packages-filter-field,
+  .upgrade-packages-filter-search {
+    width: 100%;
+  }
+}

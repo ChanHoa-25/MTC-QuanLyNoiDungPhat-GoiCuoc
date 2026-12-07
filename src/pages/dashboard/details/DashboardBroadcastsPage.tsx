@@ -74,14 +74,14 @@ function DashboardBroadcastsPage() {
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
 
-  /* =========================
-     Lấy dữ liệu Backend
-  ========================= */
-
   useEffect(() => {
     let alive = true;
 
     async function loadData() {
+      setLoading(true);
+      setError("");
+      setFacilities([]);
+      setBroadcasts([]);
       setLoading(true);
       setError("");
 
@@ -129,7 +129,13 @@ function DashboardBroadcastsPage() {
           });
 
           items.push(...result.items);
+          if (!alive) return;
 
+          if (!result || !Array.isArray(result.items)) {
+            throw new Error("Dữ liệu danh sách bản tin không hợp lệ.");
+          }
+
+          items.push(...result.items);
           if (!result.hasNextPage || result.items.length === 0) {
             break;
           }
@@ -144,6 +150,12 @@ function DashboardBroadcastsPage() {
         );
 
         setFacilities(scopedFacilities);
+        setFacilityId((current) =>
+          current &&
+          scopedFacilities.some((facility) => facility.id === current)
+            ? current
+            : "",
+        );
 
         setBroadcasts(
           uniqueItems.filter(

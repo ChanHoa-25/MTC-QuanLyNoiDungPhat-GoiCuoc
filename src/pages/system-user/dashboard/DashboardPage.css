@@ -67,35 +67,6 @@
   min-height: 400px;
 }
 
-.dash-admin-refresh-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  background: #ffffff;
-  border: 1px solid #d9d9d9;
-  border-radius: 8px;
-  color: #F26D21;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  margin-bottom: 2px;
-}
-
-.dash-admin-refresh-btn:hover:not(:disabled) {
-  border-color: #F26D21;
-  background: #FFF7F2;
-}
-
-.dash-admin-refresh-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.spin-icon {
-  animation: spin 1s linear infinite;
-}
-
 @keyframes spin {
   from {
     transform: rotate(0deg);

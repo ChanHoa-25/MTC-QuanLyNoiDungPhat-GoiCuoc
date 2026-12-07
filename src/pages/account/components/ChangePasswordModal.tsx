@@ -111,6 +111,22 @@ function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps) {
                 min: 8,
                 message: "Mật khẩu phải có ít nhất 8 ký tự!",
               },
+              {
+                pattern: /[A-Z]/,
+                message: "Mật khẩu phải có ít nhất một chữ hoa!",
+              },
+              {
+                pattern: /[a-z]/,
+                message: "Mật khẩu phải có ít nhất một chữ thường!",
+              },
+              {
+                pattern: /[0-9]/,
+                message: "Mật khẩu phải có ít nhất một chữ số!",
+              },
+              {
+                pattern: /[^A-Za-z0-9\s]/,
+                message: "Mật khẩu phải có ít nhất một ký tự đặc biệt!",
+              },
             ]}>
             <AppInput
               type="password"

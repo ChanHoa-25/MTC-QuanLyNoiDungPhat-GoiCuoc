@@ -13,11 +13,21 @@ import {
 } from "lucide-react";
 
 import { ROUTES, SYSTEM_ROUTES } from "../../constants/route.constants";
+
 import { useFacilityContext } from "../../contexts/FacilityContext";
+import { useAuth } from "../../contexts/AuthContext";
+
 import { getBroadcastBreadcrumbs } from "../../config/breadcrumbs/broadcastBreadcrumb";
+import { getDeviceBreadcrumbs } from "../../config/breadcrumbs/deviceBreadcrumb";
 import { getDashboardBreadcrumbs } from "../../config/breadcrumbs/dashboardBreadcrumb";
 import { getFacilityBreadcrumbs } from "../../config/breadcrumbs/facilityBreadcrumb";
 import { getSourceBreadcrumbs } from "../../config/breadcrumbs/sourceBreadcrumb";
+import { getOrganizationBreadcrumbs } from "../../config/breadcrumbs/organizationBreadcrumb";
+import { getNotificationBreadcrumbs } from "../../config/breadcrumbs/notificationBreadcrumb";
+import { getSystemReportBreadcrumbs } from "../../config/breadcrumbs/systemReportBreadcrumb";
+import { getRoleBreadcrumbs } from "../../config/breadcrumbs/roleBreadcrumb";
+import { getPackageBreadcrumbs } from "../../config/breadcrumbs/packageBreadcrumb";
+import { getSettingsBreadcrumbs } from "../../config/breadcrumbs/settingsBreadcrumb";
 
 import "../MainLayout.css";
 
@@ -68,6 +78,22 @@ const breadcrumbs: Record<string, BreadcrumbConfig> = {
     icon: <ChartLine className="breadcrumb-icon" />,
   },
 
+  [ROUTES.REPORTS_FACILITIES]: {
+    label: "Báo cáo tình hình quản lý cơ sở",
+  },
+
+  [ROUTES.REPORTS_SOURCE_OVERVIEW]: {
+    label: "Báo cáo nguồn tin",
+  },
+
+  [ROUTES.REPORTS_DEVICE_OVERVIEW]: {
+    label: "Báo cáo thiết bị",
+  },
+
+  [ROUTES.REPORTS_BROADCAST_OVERVIEW]: {
+    label: "Báo cáo bản tin",
+  },
+
   [ROUTES.SETTINGS]: {
     label: "Cài đặt hệ thống",
     icon: <Settings className="breadcrumb-icon" />,
@@ -89,10 +115,6 @@ const breadcrumbs: Record<string, BreadcrumbConfig> = {
     label: "Nhật ký người dùng",
   },
 
-  [ROUTES.SETTINGS_NEWS_MODE]: {
-    label: "Chế độ tạo bản tin",
-  },
-
   [ROUTES.SETTINGS_SYSTEM]: {
     label: "Thiết lập hệ thống",
   },
@@ -107,13 +129,18 @@ const breadcrumbs: Record<string, BreadcrumbConfig> = {
 };
 
 const systemBreadcrumbs: Record<string, BreadcrumbConfig> = {
+  [SYSTEM_ROUTES.DASHBOARD]: {
+    label: "Tổng quan",
+    icon: <Command className="breadcrumb-icon" />,
+  },
+
   [SYSTEM_ROUTES.ORGANIZATIONS]: {
-    label: "Tổ chức",
+    label: "Quản lý tổ chức",
     icon: <Network className="breadcrumb-icon" />,
   },
 
   [SYSTEM_ROUTES.NOTIFICATIONS]: {
-    label: "Thông báo",
+    label: "Quản lý thông báo",
   },
 
   [SYSTEM_ROUTES.PACKAGES]: {
@@ -135,6 +162,8 @@ function AppBreadcrumb() {
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
 
+  const { isSystemUser } = useAuth();
+
   const { selectedFacilityPath } = useFacilityContext();
 
   const selectedFacility =
@@ -142,47 +171,34 @@ function AppBreadcrumb() {
 
   const segments = pathname.split("/").filter(Boolean);
 
-  // Breadcrumb dành riêng cho System User
-  if (
-    pathname === SYSTEM_ROUTES.ROOT ||
-    pathname.startsWith(`${SYSTEM_ROUTES.ROOT}/`)
-  ) {
-    const config = systemBreadcrumbs[pathname];
-
-    if (!config) {
-      return null;
-    }
-
-    return (
-      <Breadcrumb
-        className="app-breadcrumb"
-        items={[
-          {
-            title: (
-              <span className="breadcrumb-item">
-                {config.icon}
-                <span className="breadcrumb-current">{config.label}</span>
-              </span>
-            ),
-          },
-        ]}
-        separator={<RightOutlined className="breadcrumb-separator-icon" />}
-      />
-    );
-  }
-
   if (segments.length === 0) {
     return null;
   }
-  const customItems =
-    getDashboardBreadcrumbs(pathname) ??
-    getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
-    getSourceBreadcrumbs(pathname) ??
-    getBroadcastBreadcrumbs(pathname, searchParams);
+
+  // Breadcrumb riêng theo từng phân hệ
+
+  const customItems = isSystemUser
+    ? (getRoleBreadcrumbs(pathname) ??
+      getPackageBreadcrumbs(pathname, searchParams) ??
+      getOrganizationBreadcrumbs(pathname, searchParams) ??
+      getNotificationBreadcrumbs(pathname) ??
+      getSystemReportBreadcrumbs(pathname))
+    : (getDeviceBreadcrumbs(pathname) ??
+      getSettingsBreadcrumbs(pathname) ??
+      getDashboardBreadcrumbs(pathname) ??
+      getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
+      getSourceBreadcrumbs(pathname) ??
+      getBroadcastBreadcrumbs(pathname, searchParams));
 
   const isFacilityTemplateRoute =
     segments[0] === ROUTES.FACILITIES.replace(/^\//, "") &&
     segments[2] === "templates";
+
+  const isPackageRoute =
+    isSystemUser && segments[0] === SYSTEM_ROUTES.PACKAGES.replace(/^\//, "");
+
+  const isSourceReportDetail =
+    !isSystemUser && pathname.startsWith(`${ROUTES.REPORTS_SOURCE_OVERVIEW}/`);
 
   const items = segments.flatMap((segment, index) => {
     if (customItems) {
@@ -192,8 +208,12 @@ function AppBreadcrumb() {
     const path = `/${segments.slice(0, index + 1).join("/")}`;
 
     const isLast = index === segments.length - 1;
+    if (isSourceReportDetail && index === 2 && !isLast) return [];
 
-    const config = breadcrumbs[path];
+    // Lựa chọn cấu hình Breadcrumb theo phân hệ
+    const config = isSystemUser
+      ? (systemBreadcrumbs[path] ?? breadcrumbs[path])
+      : breadcrumbs[path];
 
     const isFacilityDetail =
       index === 1 &&
@@ -210,7 +230,9 @@ function AppBreadcrumb() {
       }
     }
 
-    let label = config?.label ?? segment;
+    let label = isSourceReportDetail && isLast
+      ? "Chi tiết"
+      : config?.label ?? segment;
 
     if (isFacilityDetail) {
       label = "Thông tin chi tiết";
@@ -224,6 +246,11 @@ function AppBreadcrumb() {
       } else if (segment === "edit") {
         label = "Cập nhật";
       }
+    }
+
+    // Breadcrumb thêm mới và chi tiết gói cước
+    if (isPackageRoute && index === 1) {
+      label = segment === "create" ? "Thêm mới" : "Thông tin chi tiết";
     }
 
     const parentPath =

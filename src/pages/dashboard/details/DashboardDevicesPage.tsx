@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Alert } from "antd";
 
 import type { DeviceResponse } from "../../../types/device.types";
+import { isDeviceOnline } from "../DashboardPage";
 
 import { descendantIds, useDashboardDetails } from "./useDashboardDetails";
 
@@ -63,19 +64,11 @@ function getConnectionStatus(device: DeviceResponse) {
     return "inactive";
   }
 
-  const status = normalize(device.connectionStatus);
-
-  if (
-    [
-      "online",
-      "connected",
-      "đang kết nối",
-      "kết nối",
-      "đang hoạt động",
-    ].includes(status)
-  ) {
+  if (isDeviceOnline(device.connectionStatus)) {
     return "online";
   }
+
+  const status = normalize(device.connectionStatus);
 
   if (
     ["offline", "disconnected", "mất kết nối", "không kết nối"].includes(status)

@@ -4,6 +4,7 @@ import viVN from "antd/locale/vi_VN";
 
 import { FacilityProvider } from "../contexts/FacilityContext";
 import { DeviceProvider } from "../contexts/DeviceContext";
+import { AuthProvider } from "../contexts/AuthContext";
 
 interface AppProvidersProps {
   children: ReactNode;
@@ -49,9 +50,11 @@ function AppProviders({ children }: AppProvidersProps) {
           },
         },
       }}>
-      <FacilityProvider>
-        <DeviceProvider>{children}</DeviceProvider>
-      </FacilityProvider>
+      <AuthProvider>
+        <FacilityProvider>
+          <DeviceProvider>{children}</DeviceProvider>
+        </FacilityProvider>
+      </AuthProvider>
     </ConfigProvider>
   );
 }

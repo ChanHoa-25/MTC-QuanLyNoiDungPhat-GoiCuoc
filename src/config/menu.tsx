@@ -69,6 +69,12 @@ export const endUserMenu: SidebarMenuEntry[] = [
     key: ROUTES.REPORTS,
     label: "Báo cáo",
     icon: ChartLine,
+    children: [
+      { key: ROUTES.REPORTS_FACILITIES, label: "Cơ sở" },
+      { key: ROUTES.REPORTS_SOURCE_OVERVIEW, label: "Nguồn tin" },
+      { key: ROUTES.REPORTS_DEVICE_OVERVIEW, label: "Thiết bị" },
+      { key: ROUTES.REPORTS_BROADCAST_OVERVIEW, label: "Bản tin" },
+    ],
   },
 
   "divider",
@@ -93,10 +99,6 @@ export const endUserMenu: SidebarMenuEntry[] = [
       {
         key: ROUTES.SETTINGS_LOGS,
         label: "Nhật ký người dùng",
-      },
-      {
-        key: ROUTES.SETTINGS_NEWS_MODE,
-        label: "Chế độ tạo bản tin",
       },
       {
         key: ROUTES.SETTINGS_SYSTEM,
@@ -138,6 +140,28 @@ export const systemUserMenu: SidebarMenuEntry[] = [
     key: SYSTEM_ROUTES.REPORTS,
     label: "Báo cáo",
     icon: ChartLine,
+    children: [
+      {
+        key: SYSTEM_ROUTES.REPORTS_DEVICES,
+        label: "Thiết bị theo tổ chức",
+      },
+      {
+        key: SYSTEM_ROUTES.REPORTS_BROADCASTS,
+        label: "Phát bản tin theo tổ chức",
+      },
+      {
+        key: SYSTEM_ROUTES.REPORTS_SOURCES,
+        label: "Phát bản tin theo nguồn tin",
+      },
+      {
+        key: SYSTEM_ROUTES.REPORTS_STORAGE,
+        label: "Dung lượng của các tổ chức",
+      },
+      {
+        key: SYSTEM_ROUTES.REPORTS_REVENUE,
+        label: "Doanh thu của gói cước",
+      },
+    ],
   },
 
   "divider",
@@ -148,24 +172,12 @@ export const systemUserMenu: SidebarMenuEntry[] = [
     icon: Settings,
     children: [
       {
-        key: SYSTEM_ROUTES.SETTINGS_CATEGORIES,
-        label: "Danh mục lĩnh vực",
-      },
-      {
         key: SYSTEM_ROUTES.SETTINGS_ROLES,
         label: "Quản lý vai trò",
       },
       {
-        key: SYSTEM_ROUTES.SETTINGS_DISTRIBUTORS,
-        label: "Danh mục nhà phân phối thiết bị",
-      },
-      {
         key: SYSTEM_ROUTES.SETTINGS_LOGS,
         label: "Nhật ký người dùng",
-      },
-      {
-        key: SYSTEM_ROUTES.SETTINGS_NEWS_MODE,
-        label: "Chế độ tạo bản tin",
       },
     ],
   },

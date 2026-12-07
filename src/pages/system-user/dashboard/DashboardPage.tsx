@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { MapPin, MonitorPlay, AudioLines, RefreshCw } from "lucide-react";
+import { MapPin, MonitorPlay, AudioLines } from "lucide-react";
 import { Spin } from "antd";
 
 import DashboardStatCard from "../../../components/dashboard/DashboardStatCard/DashboardStatCard";
@@ -15,7 +15,8 @@ import type { FilterStatus } from "./types/dashboardAdmin.types";
 import { organizationApi } from "../../../api/organizationApi";
 import type { OrganizationItem } from "../../../api/organizationApi";
 import { subscriptionApi } from "../../../api/subscriptionApi";
-import { mediaApi } from "../../../api/mediaApi";
+import { reportApi } from "../../../api/reportApi";
+import type { SystemStorageReport } from "../../../api/reportApi";
 import { deviceApi } from "../../../api/deviceApi";
 
 import "./DashboardPage.css";
@@ -25,12 +26,11 @@ const STATUS_OPTIONS = [
   { label: "Đang hoạt động", value: "online" },
   { label: "Ngưng hoạt động", value: "offline" },
 ];
-
 interface DashboardStats {
   totalOrgs: number;
   expiredOrgs: number;
   activeOrgs: number;
-  usedStorageGB: number;
+  usedStorageGB: number | null;
   totalRegisteredStorageGB: number;
 }
 
@@ -45,7 +45,7 @@ function DashboardPage() {
     totalOrgs: 0,
     expiredOrgs: 0,
     activeOrgs: 0,
-    usedStorageGB: 0,
+    usedStorageGB: null,
     totalRegisteredStorageGB: 0,
   });
 
@@ -53,12 +53,12 @@ function DashboardPage() {
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
-      const [orgsRes, subsRes, pkgsRes, mediaRes, mapDevicesRes] =
+      const [orgsRes, subsRes, pkgsRes, storageRes, mapDevicesRes] =
         await Promise.allSettled([
           organizationApi.getAll(),
           subscriptionApi.getSubscriptions(),
           subscriptionApi.getPackages(),
-          mediaApi.getAll(),
+          reportApi.getSystemReport<SystemStorageReport>("SYS-RPT-04"),
           deviceApi.getMap(),
         ]);
 
@@ -79,61 +79,104 @@ function DashboardPage() {
       const pkgs = pkgsRes.status === "fulfilled" ? pkgsRes.value : [];
 
       const pkgMap = new Map<string, number>();
-      pkgs.forEach((p) => {
-        pkgMap.set(p.id, p.maxStorageGB || 0);
+
+      pkgs.forEach((pkg) => {
+        pkgMap.set(pkg.id, pkg.maxStorageGB ?? 0);
       });
 
-      // Phân loại tổ chức còn hạn / hết hạn
-      const now = new Date();
+      const now = Date.now();
+
+      const activeStatuses = new Set([
+        "còn hạn",
+        "hoạt động",
+        "đang hoạt động",
+        "active",
+      ]);
+
       let activeOrgCount = 0;
       let expiredOrgCount = 0;
+      let totalRegisteredGB = 0;
 
       orgs.forEach((org) => {
-        const orgSubs = subs.filter((s) => s.organizationId === org.id);
-        if (orgSubs.length === 0) {
-          const statusLower = (org.status || "").toLowerCase();
-          if (statusLower.includes("hết hạn") || statusLower.includes("expired")) {
-            expiredOrgCount++;
-          } else {
-            activeOrgCount++;
-          }
-        } else {
-          const hasActiveSub = orgSubs.some((s) => {
-            const sLower = (s.status || "").toLowerCase();
-            const isActiveStatus =
-              sLower.includes("còn hạn") ||
-              sLower.includes("hoạt động") ||
-              sLower.includes("active");
-            const isNotExpiredDate = s.endDate ? new Date(s.endDate) > now : true;
-            return isActiveStatus && isNotExpiredDate;
-          });
+        const orgStatus = (org.status ?? "").trim().toLowerCase();
 
-          if (hasActiveSub) {
-            activeOrgCount++;
-          } else {
-            expiredOrgCount++;
-          }
+        if (
+          orgStatus === "hủy bỏ" ||
+          orgStatus === "cancelled" ||
+          orgStatus === "canceled"
+        ) {
+          return;
         }
-      });
 
-      // Tính tổng dung lượng đăng ký (GB)
-      let totalRegisteredGB = 0;
-      subs.forEach((sub) => {
-        if (typeof sub.customStorageGB === "number" && sub.customStorageGB > 0) {
-          totalRegisteredGB += sub.customStorageGB;
-        } else if (sub.packageId) {
-          totalRegisteredGB += pkgMap.get(sub.packageId) || 0;
+        const orgSubs = subs.filter((sub) => sub.organizationId === org.id);
+
+        const currentSubscription = orgSubs
+          .filter((sub) => {
+            const status = (sub.status ?? "").trim().toLowerCase();
+            const startDate = new Date(sub.startDate).getTime();
+            const endDate = new Date(sub.endDate).getTime();
+
+            return (
+              activeStatuses.has(status) &&
+              Number.isFinite(startDate) &&
+              Number.isFinite(endDate) &&
+              startDate <= now &&
+              endDate > now
+            );
+          })
+          .sort(
+            (a, b) =>
+              new Date(b.startDate).getTime() - new Date(a.startDate).getTime(),
+          )[0];
+
+        if (currentSubscription) {
+          activeOrgCount++;
+
+          const storageGB =
+            currentSubscription.customStorageGB ??
+            (currentSubscription.packageId
+              ? pkgMap.get(currentSubscription.packageId)
+              : undefined);
+
+          totalRegisteredGB += storageGB ?? 0;
+
+          return;
+        }
+
+        if (orgStatus === "hết hạn" || orgStatus === "expired") {
+          expiredOrgCount++;
+          return;
+        }
+
+        if (orgSubs.length === 0 && activeStatuses.has(orgStatus)) {
+          activeOrgCount++;
+          return;
+        }
+
+        const hasExpiredSubscription = orgSubs.some((sub) => {
+          const endDate = new Date(sub.endDate).getTime();
+
+          return Number.isFinite(endDate) && endDate <= now;
+        });
+
+        if (hasExpiredSubscription) {
+          expiredOrgCount++;
         }
       });
 
       // 3. Dung lượng đã sử dụng (GB)
-      let usedGB = 0;
-      if (mediaRes.status === "fulfilled" && Array.isArray(mediaRes.value)) {
-        const totalBytes = mediaRes.value.reduce(
-          (acc, m) => acc + (Number(m.fileSize) || 0),
-          0,
-        );
-        usedGB = Math.round((totalBytes / (1024 * 1024 * 1024)) * 100) / 100;
+      let usedGB: number | null = null;
+
+      if (storageRes.status === "fulfilled") {
+        const usedBytes = storageRes.value?.usedBytes;
+
+        if (Number.isFinite(usedBytes) && usedBytes >= 0) {
+          usedGB = Math.round((usedBytes / 1024 ** 3) * 100) / 100;
+        } else {
+          console.error("Dữ liệu dung lượng không hợp lệ.");
+        }
+      } else {
+        console.error("Không thể tải thống kê dung lượng:", storageRes.reason);
       }
 
       setStats({
@@ -270,8 +313,8 @@ function DashboardPage() {
       key: "used_storage",
       variant: "blue",
       title: "Dung lượng tổ chức đã sử dụng",
-      value: stats.usedStorageGB,
-      unit: "GB",
+      value: stats.usedStorageGB ?? "--",
+      unit: stats.usedStorageGB !== null ? "GB" : undefined,
     },
     {
       key: "total_storage",
@@ -322,16 +365,6 @@ function DashboardPage() {
             options={STATUS_OPTIONS}
           />
         </div>
-
-        {/* Nút làm mới dữ liệu */}
-        <button
-          type="button"
-          className="dash-admin-refresh-btn"
-          onClick={() => void fetchDashboardData()}
-          title="Làm mới dữ liệu"
-          disabled={loading}>
-          <RefreshCw size={16} className={loading ? "spin-icon" : ""} />
-        </button>
       </div>
 
       {/* Bản đồ thiết bị */}

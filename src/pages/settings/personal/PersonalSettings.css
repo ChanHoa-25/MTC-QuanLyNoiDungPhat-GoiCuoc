@@ -42,6 +42,28 @@
   height: 44px;
 }
 
+.personal-settings__error {
+  margin: 0 0 16px;
+  color: #b42318;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.personal-settings__footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+  padding-left: 173px;
+}
+
+@media (max-width: 768px) {
+  .personal-settings__footer {
+    padding-left: 0;
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 768px) {
   .personal-settings {
     padding: 24px 20px;

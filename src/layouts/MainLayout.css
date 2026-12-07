@@ -490,7 +490,7 @@
 .sidebar-more-dropdown .ant-dropdown-menu-item-selected,
 .sidebar-more-dropdown .ant-dropdown-menu-item-active {
   color: var(--color-primary) !important;
-  background: rgb(255 255 255 / 25%) !important;
+  background: #fff1e8 !important;
 }
 
 .sidebar-more-dropdown

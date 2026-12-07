@@ -10,6 +10,16 @@ import type {
   GetDeviceMapParams,
 } from "../types/device.types";
 
+export interface DeviceActivationCodeResponse {
+  deviceId: string;
+  deviceCode: string;
+  qrToken: string;
+  otp: string;
+  qrPayload: string;
+  qrCodeDataUrl: string;
+  expiresAt: string;
+}
+
 const deviceApi = {
   getAll: async (params?: GetDevicesParams): Promise<DeviceResponse[]> => {
     const response = await axiosInstance.get<ApiResponse<DeviceResponse[]>>(
@@ -77,6 +87,22 @@ const deviceApi = {
     if (response.data && !response.data.success) {
       throw new Error(response.data.message || "Không thể xóa thiết bị");
     }
+  },
+
+  generateActivationCode: async (
+    id: string,
+  ): Promise<DeviceActivationCodeResponse> => {
+    const response = await axiosInstance.post<
+      ApiResponse<DeviceActivationCodeResponse>
+    >(`/devices/${encodeURIComponent(id)}/activation-code`);
+
+    if (!response.data.success) {
+      throw new Error(
+        response.data.message || "Không thể tạo mã đăng nhập thiết bị.",
+      );
+    }
+
+    return response.data.data;
   },
 
   getMap: async (params?: GetDeviceMapParams): Promise<DeviceMapItem[]> => {

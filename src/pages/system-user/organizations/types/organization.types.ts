@@ -13,11 +13,14 @@ export interface OrganizationItem {
   taxCode?: string;
   representativeLastName?: string;
   representativeFirstName?: string;
+  representativeUserId?: string;
   phone?: string;
   birthday?: string;
   username?: string;
   email?: string;
   timezone?: string;
+  subscriptionId?: string;
+  autoRenew?: boolean;
 }
 
 export interface TransactionRecord {

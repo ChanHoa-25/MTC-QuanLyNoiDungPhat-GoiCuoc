@@ -1,4 +1,4 @@
-import { SquarePen } from "lucide-react";
+import { QrCode, SquarePen } from "lucide-react";
 
 import AppStatusTag from "../../../components/common/AppStatusTag";
 import AppIconButton from "../../../components/common/AppIconButton";
@@ -10,22 +10,39 @@ import "./DeviceInfo.css";
 interface DeviceInfoProps {
   device: Device;
   onEdit?: () => void;
+  onGenerateActivationCode?: () => void;
 }
 
-function DeviceInfo({ device, onEdit }: DeviceInfoProps) {
+function DeviceInfo({ device, onEdit, onGenerateActivationCode }: DeviceInfoProps) {
   return (
     <section className="device-info">
       {/* Header */}
       <div className="device-info__header">
         <h2 className="device-info__title">Thông tin thiết bị</h2>
 
-        <AppIconButton
-          icon={<SquarePen />}
-          tooltip="Chỉnh sửa thiết bị"
-          size={40}
-          iconSize={22}
-          onClick={onEdit}
-        />
+        {(onGenerateActivationCode || onEdit) && (
+          <div className="device-info__actions">
+            {onGenerateActivationCode && (
+              <AppIconButton
+                icon={<QrCode />}
+                tooltip="Tạo mã đăng nhập thiết bị"
+                size={40}
+                iconSize={22}
+                disabled={device.status !== "active"}
+                onClick={onGenerateActivationCode}
+              />
+            )}
+            {onEdit && (
+              <AppIconButton
+                icon={<SquarePen />}
+                tooltip="Chỉnh sửa thiết bị"
+                size={40}
+                iconSize={22}
+                onClick={onEdit}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Danh sách thông tin */}

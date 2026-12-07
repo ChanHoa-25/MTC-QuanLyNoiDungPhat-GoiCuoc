@@ -13,10 +13,11 @@ import AppDateRangePicker from "../../../components/common/AppDateRangePicker";
 import AppConfirmModal from "../../../components/common/AppConfirmModal";
 
 import { useActionPanel } from "../../../contexts/ActionPanelContext";
+import { usePermission } from "../../../contexts/PermissionContext";
 import type { AppActionPanelItem } from "../../../components/common/AppActionPanel";
-
-import { deviceBroadcastHistoryMock } from "../data/deviceBroadcastHistory.mock";
-import type { DeviceBroadcastHistoryItem } from "../types/deviceBroadcastHistory.types";
+import deviceHistoryApi, {
+  type DevicePlayHistoryItem,
+} from "../../../api/deviceHistoryApi";
 
 import "./DeviceBroadcastHistory.css";
 
@@ -24,22 +25,84 @@ interface DeviceBroadcastHistoryProps {
   deviceId: string;
 }
 
+interface BroadcastHistoryRow {
+  id: string;
+  deviceId: string;
+  title: string;
+  duration: string;
+  startTime: string;
+  endTime: string;
+}
+
 type DateRange = [Dayjs | null, Dayjs | null];
 
 const PAGE_SIZE = 10;
 
+function formatDuration(start: string, end: string | null | undefined): string {
+  if (!end) return "Chưa kết thúc";
+
+  const seconds = Math.max(0, dayjs(end).diff(dayjs(start), "second"));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainingSeconds = seconds % 60;
+
+  if (hours > 0) return `${hours} giờ ${minutes} phút`;
+  if (minutes > 0) return `${minutes} phút ${remainingSeconds} giây`;
+  return `${remainingSeconds} giây`;
+}
+
+function mapHistory(item: DevicePlayHistoryItem): BroadcastHistoryRow {
+  return {
+    id: item.id,
+    deviceId: item.deviceId,
+    title: item.broadcastName || item.broadcastCode,
+    duration: formatDuration(item.startedAt, item.endedAt),
+    startTime: item.startedAt,
+    endTime: item.endedAt ?? "",
+  };
+}
+
 function DeviceBroadcastHistory({ deviceId }: DeviceBroadcastHistoryProps) {
   const { setActions } = useActionPanel();
+  const { hasPermission } = usePermission();
+  const canManageDevices = hasPermission("DEVICE_MANAGE");
 
-  const [historyData, setHistoryData] = useState<DeviceBroadcastHistoryItem[]>(
-    () => [...deviceBroadcastHistoryMock],
-  );
-
+  const [historyData, setHistoryData] = useState<BroadcastHistoryRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [deleteLoading, setDeleteLoading] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [dateRange, setDateRange] = useState<DateRange>([null, null]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    setLoading(true);
+    deviceHistoryApi
+      .getPlayHistories({ deviceId })
+      .then((items) => {
+        if (active) setHistoryData(items.map(mapHistory));
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+
+        setHistoryData([]);
+        message.error(
+          error instanceof Error
+            ? error.message
+            : "Không thể tải lịch sử phát bản tin.",
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [deviceId]);
 
   const filteredData = useMemo(() => {
     const search = keyword.trim().toLowerCase();
@@ -47,14 +110,10 @@ function DeviceBroadcastHistory({ deviceId }: DeviceBroadcastHistoryProps) {
 
     return historyData.filter((item) => {
       const matchDevice = item.deviceId === deviceId;
-
       const matchKeyword = !search || item.title.toLowerCase().includes(search);
-
       const broadcastStart = dayjs(item.startTime);
-
       const matchStartDate =
         !startDate || !broadcastStart.isBefore(startDate.startOf("day"));
-
       const matchEndDate =
         !endDate || !broadcastStart.isAfter(endDate.endOf("day"));
 
@@ -63,65 +122,75 @@ function DeviceBroadcastHistory({ deviceId }: DeviceBroadcastHistoryProps) {
   }, [historyData, deviceId, keyword, dateRange]);
 
   const totalPages = Math.max(1, Math.ceil(filteredData.length / PAGE_SIZE));
-
   const safeCurrentPage = Math.min(currentPage, totalPages);
-
-  const handleKeywordChange = (value: string) => {
-    setKeyword(value);
-    setCurrentPage(1);
-    setSelectedRowKeys([]);
-  };
-
-  const handleDateRangeChange = (value: DateRange | null) => {
-    setDateRange(value ?? [null, null]);
-    setCurrentPage(1);
-    setSelectedRowKeys([]);
-  };
 
   const openDeleteModal = useCallback(() => {
     if (selectedRowKeys.length === 0) {
-      message.warning("Vui lòng chọn bản tin cần xóa");
+      message.warning("Vui lòng chọn lịch sử phát cần xóa.");
       return;
     }
 
     setDeleteModalOpen(true);
   }, [selectedRowKeys.length]);
 
-  const handleConfirmDelete = () => {
-    const selectedIds = new Set(selectedRowKeys);
+  const handleConfirmDelete = async () => {
+    if (deleteLoading || selectedRowKeys.length === 0) return;
 
-    setHistoryData((prev) => prev.filter((item) => !selectedIds.has(item.id)));
+    setDeleteLoading(true);
+    const deletedIds = new Set<string>();
+    let firstError: unknown;
+
+    for (const id of selectedRowKeys.map(String)) {
+      try {
+        await deviceHistoryApi.deletePlayHistory(id);
+        deletedIds.add(id);
+      } catch (error) {
+        firstError ??= error;
+      }
+    }
+
+    if (deletedIds.size > 0) {
+      setHistoryData((previous) =>
+        previous.filter((item) => !deletedIds.has(item.id)),
+      );
+    }
 
     setSelectedRowKeys([]);
     setCurrentPage(1);
     setDeleteModalOpen(false);
+    setDeleteLoading(false);
 
-    message.success("Xóa lịch sử phát bản tin thành công");
+    if (firstError) {
+      message.error(
+        firstError instanceof Error
+          ? firstError.message
+          : "Một số lịch sử phát chưa thể xóa.",
+      );
+    } else {
+      message.success("Đã xóa lịch sử phát bản tin.");
+    }
   };
 
   const actions = useMemo<AppActionPanelItem[]>(
-    () => [
+    () => canManageDevices ? [
       {
         key: "delete-broadcast-history",
         icon: <Trash2 size={24} />,
         tooltip: "Xóa lịch sử phát bản tin",
         danger: true,
-        disabled: selectedRowKeys.length === 0,
+        disabled: selectedRowKeys.length === 0 || deleteLoading,
         onClick: openDeleteModal,
       },
-    ],
-    [openDeleteModal, selectedRowKeys.length],
+    ] : [],
+    [canManageDevices, openDeleteModal, selectedRowKeys.length, deleteLoading],
   );
 
   useEffect(() => {
     setActions(actions);
-
-    return () => {
-      setActions([]);
-    };
+    return () => setActions([]);
   }, [actions, setActions]);
 
-  const columns = useMemo<TableColumnsType<DeviceBroadcastHistoryItem>>(
+  const columns = useMemo<TableColumnsType<BroadcastHistoryRow>>(
     () => [
       {
         title: "STT",
@@ -155,7 +224,8 @@ function DeviceBroadcastHistory({ deviceId }: DeviceBroadcastHistoryProps) {
         dataIndex: "endTime",
         key: "endTime",
         width: 240,
-        render: (value: string) => dayjs(value).format("DD/MM/YYYY HH:mm:ss"),
+        render: (value: string) =>
+          value ? dayjs(value).format("DD/MM/YYYY HH:mm:ss") : "—",
       },
     ],
     [safeCurrentPage],
@@ -170,40 +240,46 @@ function DeviceBroadcastHistory({ deviceId }: DeviceBroadcastHistoryProps) {
       <div className="device-broadcast-history__filters">
         <div className="device-broadcast-history__date">
           <label>Thời gian</label>
-
           <AppDateRangePicker
             value={dateRange}
-            onChange={handleDateRangeChange}
+            onChange={(value) => {
+              setDateRange(value ?? [null, null]);
+              setCurrentPage(1);
+              setSelectedRowKeys([]);
+            }}
           />
         </div>
 
         <div className="device-broadcast-history__search">
           <label>Từ khóa</label>
-
           <AppSearch
             width="100%"
             placeholder="Tiêu đề bản tin"
             value={keyword}
-            onChange={handleKeywordChange}
+            onChange={(value) => {
+              setKeyword(value);
+              setCurrentPage(1);
+              setSelectedRowKeys([]);
+            }}
           />
         </div>
       </div>
 
       <div className="device-broadcast-history__table-area">
-        <AppTable<DeviceBroadcastHistoryItem>
+        <AppTable<BroadcastHistoryRow>
           className="device-broadcast-history__table"
           rowKey="id"
           columns={columns}
           dataSource={filteredData}
+          loading={loading}
           tableLayout="fixed"
-          selectable
+          scroll={{ x: "max-content" }}
+          selectable={canManageDevices}
           showSelectedCount={false}
           rowSelection={{
             selectedRowKeys,
             columnWidth: 60,
-            onChange: (keys) => {
-              setSelectedRowKeys([...keys]);
-            },
+            onChange: (keys) => setSelectedRowKeys([...keys]),
           }}
           selectedLabel="bản tin"
           pagination={{
@@ -234,6 +310,7 @@ function DeviceBroadcastHistory({ deviceId }: DeviceBroadcastHistoryProps) {
         cancelText="Hủy"
         showIcon={false}
         width={500}
+        confirmLoading={deleteLoading}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteModalOpen(false)}
       />

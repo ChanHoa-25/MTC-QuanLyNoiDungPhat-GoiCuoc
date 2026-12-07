@@ -1,3 +1,7 @@
+export interface BroadcastScheduleStatistics {
+  schedulesByFacility: { facilityId: string; count: number }[];
+}
+
 export interface BroadcastReportItem {
   id: string;
   facilityName: string;

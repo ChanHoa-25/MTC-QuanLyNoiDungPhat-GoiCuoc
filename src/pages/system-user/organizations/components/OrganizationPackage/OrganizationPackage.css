@@ -186,6 +186,35 @@
   width: 100%;
   margin-top: 24px;
 }
+/* Kết quả tính toán thay đổi gói cước */
+.org-pkg-quote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+
+  width: 100%;
+  margin-top: 8px;
+
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.org-pkg-quote__discount {
+  color: #ed1c24;
+  font-weight: 400;
+}
+
+.org-pkg-quote__total {
+  color: #ed1c24;
+  font-weight: 600;
+}
+
+.org-pkg-quote__bonus {
+  color: #ed1c24;
+  font-weight: 400;
+}
 
 @media (max-width: 576px) {
   .org-pkg-radio-group {

@@ -1,9 +1,12 @@
 .device-schedule {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   width: 100%;
   height: 100%;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   padding: 20px;
   box-sizing: border-box;
   background: #ffffff;
@@ -109,19 +112,26 @@
 }
 
 .device-schedule__table-scroll {
+  flex: 1 1 auto;
   width: 100%;
   min-width: 0;
-  overflow-x: auto;
+  min-height: 0;
+  overflow: auto;
   margin-top: 10px;
   scrollbar-width: thin;
 }
 
 .device-schedule__table {
   display: flex;
+  height: 100%;
+  min-height: 520px;
   min-width: max-content;
+  align-items: stretch;
 }
 
 .device-schedule__categories {
+  display: flex;
+  flex-direction: column;
   position: sticky;
   left: 0;
   z-index: 5;
@@ -133,7 +143,7 @@
 .device-schedule__category-heading {
   display: flex;
   align-items: center;
-  height: 40px;
+  flex: 0 0 40px;
   padding: 0 16px;
   box-sizing: border-box;
   background: var(--color-primary);
@@ -145,8 +155,9 @@
 
 .device-schedule__category {
   display: flex;
+  flex: 1 1 80px;
   align-items: center;
-  height: 80px;
+  min-height: 80px;
   padding: 0 16px;
   box-sizing: border-box;
   border-bottom: 1px solid #eaeaea;
@@ -157,14 +168,17 @@
 }
 
 .device-schedule__timeline {
+  display: flex;
+  flex-direction: column;
   position: relative;
-  flex: 0 0 800px;
+  flex: 0 0 auto;
+  height: 100%;
   min-width: 800px;
 }
 
 .device-schedule__hours {
   position: relative;
-  height: 40px;
+  flex: 0 0 40px;
 }
 
 .device-schedule__hour {
@@ -181,7 +195,11 @@
 }
 
 .device-schedule__timeline-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   position: relative;
+  min-height: 480px;
   background-image: linear-gradient(to right, #e8e8e8 1px, transparent 1px);
   background-size: 100px 100%;
   border-right: 1px solid #e8e8e8;
@@ -189,7 +207,8 @@
 
 .device-schedule__timeline-row {
   position: relative;
-  height: 80px;
+  flex: 1 1 80px;
+  min-height: 80px;
   box-sizing: border-box;
   border-bottom: 1px solid #eaeaea;
 }
@@ -198,8 +217,8 @@
   position: absolute;
   top: 8px;
   z-index: 1;
-  height: 64px;
-  padding: 6px 10px;
+  height: 70px;
+  padding: 5px 8px;
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid #20c4bc;
@@ -222,20 +241,21 @@
 }
 
 .device-schedule__event-title {
+  display: -webkit-box;
   overflow: hidden;
-  padding-right: 14px;
   font-size: 12px;
   font-weight: 700;
-  line-height: 16px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .device-schedule__event-time {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 3px;
+  margin-top: 2px;
   color: #777777;
   font-size: 11px;
   line-height: 15px;
@@ -255,6 +275,10 @@
   font-size: 11px;
   line-height: 14px;
   white-space: nowrap;
+}
+
+.device-schedule__event--priority .device-schedule__event-time {
+  margin-top: 1px;
 }
 
 .device-schedule__priority svg {

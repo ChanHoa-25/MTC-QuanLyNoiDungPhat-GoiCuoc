@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Key } from "react";
 import { Table, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { Info, Minus, Plus, SquarePen, Trash2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { SYSTEM_ROUTES } from "../../../constants/route.constants";
 
 import { useActionPanel } from "../../../contexts/ActionPanelContext";
 
@@ -15,7 +16,9 @@ import AppSearch from "../../../components/common/AppSearch";
 import AppStatusTag from "../../../components/common/AppStatusTag";
 import AppConfirmModal from "../../../components/common/AppConfirmModal";
 
-import { INITIAL_PACKAGE_GROUPS } from "./data/packages.mock";
+import packageApi from "../../../api/packageApi";
+import { mapPackageGroups } from "./utils/packageMapper";
+import axios from "axios";
 
 import type {
   PackageGroup,
@@ -25,10 +28,12 @@ import type {
 
 import { PACKAGE_STATUS_LABELS } from "./types/package.types";
 
-import "./PackagesPage.css";
 import PackageHistory from "./PackageHistory/PackageHistory";
+import UpgradePackages from "./UpgradePackages/UpgradePackages";
 
-type PackageTab = "list" | "history";
+import "./PackagesPage.css";
+
+type PackageTab = "list" | "upgrade" | "history";
 
 type PackageTableRow = {
   key: string;
@@ -43,6 +48,7 @@ type PackageTableRow = {
   createdAt: string;
   status: PackageStatus | null;
   isGroup: boolean;
+  isSingle?: boolean;
   children?: PackageTableRow[];
 };
 
@@ -56,12 +62,28 @@ const STATUS_VARIANTS: Record<
   inactive: "yellow",
   stopped: "red",
   expired: "gray",
+  unknown: "gray",
 };
+
+const STATUS_OPTIONS = [
+  { label: "Tất cả", value: "ALL" },
+  { label: "Đang kinh doanh", value: "active" },
+  { label: "Chưa kinh doanh", value: "inactive" },
+  { label: "Ngưng kinh doanh", value: "stopped" },
+  { label: "Đã kết thúc", value: "expired" },
+];
+
+const DURATION_OPTIONS = [
+  { label: "Tất cả", value: "ALL" },
+  { label: "1 tháng", value: "1 tháng" },
+  { label: "6 tháng", value: "6 tháng" },
+  { label: "1 năm", value: "1 năm" },
+];
 
 const formatPrice = (price: number | null): string => {
   if (price === null) return "";
 
-  return `${new Intl.NumberFormat("vi-VN").format(price)} VND`;
+  return `${new Intl.NumberFormat("vi-VN").format(price)} VND/tháng`;
 };
 
 const toTableRow = (item: PackageItem): PackageTableRow => ({
@@ -77,17 +99,51 @@ const toTableRow = (item: PackageItem): PackageTableRow => ({
   createdAt: item.createdAt,
   status: item.status,
   isGroup: false,
+  isSingle: false,
 });
+const DELETABLE_PACKAGE_STATUSES: PackageStatus[] = [
+  "inactive",
+  "stopped",
+  "expired",
+];
+
+const canDeletePackage = (status: PackageStatus | null): boolean => {
+  return status !== null && DELETABLE_PACKAGE_STATUSES.includes(status);
+};
+
+const getPackageDeleteError = (error: unknown): string => {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data;
+
+    if (typeof data?.message === "string") {
+      return data.message;
+    }
+
+    if (typeof data?.title === "string") {
+      return data.title;
+    }
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return "Không thể xóa gói cước";
+};
 
 function PackagesPage() {
   const navigate = useNavigate();
   const { setActions } = useActionPanel();
 
-  const [activeTab, setActiveTab] = useState<PackageTab>("list");
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [groups, setGroups] = useState<PackageGroup[]>(
-    () => INITIAL_PACKAGE_GROUPS,
-  );
+  const tabParam = searchParams.get("tab");
+
+  const activeTab: PackageTab =
+    tabParam === "upgrade" || tabParam === "history" ? tabParam : "list";
+  const [groups, setGroups] = useState<PackageGroup[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [durationFilter, setDurationFilter] = useState("ALL");
@@ -95,40 +151,76 @@ function PackagesPage() {
 
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
 
-  const [expandedRowKeys, setExpandedRowKeys] = useState<Key[]>(() =>
-    INITIAL_PACKAGE_GROUPS.map((group) => group.id),
-  );
+  const [expandedRowKeys, setExpandedRowKeys] = useState<Key[]>([]);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+
+  const [deleteTargets, setDeleteTargets] = useState<PackageTableRow[]>([]);
+
+  const [deleting, setDeleting] = useState(false);
+
+  const deletingRef = useRef(false);
+
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const [upgradeCreateOpen, setUpgradeCreateOpen] = useState(false);
+  const [upgradeDeleteVersion, setUpgradeDeleteVersion] = useState(0);
+
+  const [upgradeCanDelete, setUpgradeCanDelete] = useState(false);
 
   const [currentPage, setCurrentPage] = useState(1);
+
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
-  const [deleteOpen, setDeleteOpen] = useState(false);
 
-  const allPackages = useMemo(
-    () => groups.flatMap((group) => group.packages),
-    [groups],
-  );
+  useEffect(() => {
+    let cancelled = false;
 
-  const selectedPackageIds = useMemo(() => {
-    const selectedGroupIds = new Set(selectedRowKeys.map(String));
+    const fetchPackages = async () => {
+      setLoading(true);
+      setLoadError("");
 
-    return groups
-      .filter((group) => selectedGroupIds.has(group.id))
-      .flatMap((group) => group.packages.map((item) => item.id));
-  }, [groups, selectedRowKeys]);
+      try {
+        const response = await packageApi.getAll();
 
-  const durationOptions = useMemo(() => {
-    const durations = Array.from(
-      new Set(allPackages.map((item) => item.duration)),
-    );
+        if (cancelled) return;
 
-    return [
-      { label: "Tất cả", value: "ALL" },
-      ...durations.map((duration) => ({
-        label: duration,
-        value: duration,
-      })),
-    ];
-  }, [allPackages]);
+        const mappedGroups = mapPackageGroups(response);
+
+        setGroups(mappedGroups);
+
+        setExpandedRowKeys(
+          mappedGroups
+            .filter((group) => group.packages.length > 1)
+            .map((group) => group.id),
+        );
+
+        setSelectedRowKeys([]);
+        setCurrentPage(1);
+      } catch (error) {
+        if (cancelled) return;
+
+        setGroups([]);
+        setExpandedRowKeys([]);
+        setSelectedRowKeys([]);
+
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : "Không thể tải danh sách gói cước";
+
+        setLoadError(errorMessage);
+        message.error(errorMessage);
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void fetchPackages();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadVersion]);
 
   const filteredGroups = useMemo(() => {
     const normalizedKeyword = keyword.trim().toLowerCase();
@@ -173,13 +265,30 @@ function PackagesPage() {
         .map((item) => item.id),
     );
 
-    return filteredGroups
-      .map((group): PackageTableRow => {
-        const children = group.packages
-          .filter((item) => pageIds.has(item.id))
-          .map(toTableRow);
+    return filteredGroups.flatMap((group): PackageTableRow[] => {
+      const children = group.packages
+        .filter((item) => pageIds.has(item.id))
+        .map(toTableRow);
 
-        return {
+      if (children.length === 0) {
+        return [];
+      }
+
+      const originalGroup = groups.find((item) => item.id === group.id);
+
+      if (originalGroup?.packages.length === 1) {
+        return [
+          {
+            ...children[0],
+            key: group.id,
+            isGroup: true,
+            isSingle: true,
+          },
+        ];
+      }
+
+      return [
+        {
           key: group.id,
           id: group.id,
           capacity: group.capacity,
@@ -192,11 +301,12 @@ function PackagesPage() {
           createdAt: "",
           status: null,
           isGroup: true,
+          isSingle: false,
           children,
-        };
-      })
-      .filter((group) => (group.children?.length ?? 0) > 0);
-  }, [filteredGroups, filteredPackages, currentPage, pageSize]);
+        },
+      ];
+    });
+  }, [groups, filteredGroups, filteredPackages, currentPage, pageSize]);
 
   const resetPagination = () => {
     setCurrentPage(1);
@@ -212,60 +322,152 @@ function PackagesPage() {
   }, []);
 
   const handleAdd = useCallback(() => {
-    navigate("/system/packages/create");
+    navigate(`${SYSTEM_ROUTES.PACKAGES}/create`);
   }, [navigate]);
+  const handleEdit = useCallback(
+    (row: PackageTableRow) => {
+      if (row.id.startsWith("capacity-")) {
+        message.warning("Hệ thống chưa hỗ trợ chỉnh sửa nhóm nhiều gói cước");
+        return;
+      }
 
-  const handleEdit = useCallback((row: PackageTableRow) => {
-    message.info(
-      row.isGroup
-        ? `Chưa triển khai chỉnh sửa nhóm ${row.capacity}`
-        : `Chưa triển khai chỉnh sửa gói ${row.name}`,
-    );
-  }, []);
-
+      navigate(`${SYSTEM_ROUTES.PACKAGES}/${encodeURIComponent(row.id)}/edit`);
+    },
+    [navigate],
+  );
   const handleDetail = useCallback(
     (row: PackageTableRow) => {
-      if (!row.isGroup) return;
-
-      navigate(`/system/packages/${row.id}`);
+      navigate(`${SYSTEM_ROUTES.PACKAGES}/${encodeURIComponent(row.id)}`);
     },
     [navigate],
   );
 
   const handleRequestDelete = useCallback(() => {
-    if (selectedPackageIds.length === 0) {
-      message.warning("Vui lòng chọn nhóm gói cước cần xóa");
+    if (loading || deletingRef.current) return;
+
+    if (selectedRowKeys.length === 0) {
+      message.warning("Vui lòng chọn gói cước cần xóa");
       return;
     }
 
-    setDeleteOpen(true);
-  }, [selectedPackageIds]);
-
-  const handleConfirmDelete = () => {
-    const idsToDelete = new Set(selectedPackageIds);
-
-    setGroups((previous) =>
-      previous
-        .map((group) => ({
-          ...group,
-          packages: group.packages.filter((item) => !idsToDelete.has(item.id)),
-        }))
-        .filter((group) => group.packages.length > 0),
+    const selectedRows = tableData.filter((row) =>
+      selectedRowKeys.includes(row.key),
     );
 
-    setSelectedRowKeys([]);
-    setCurrentPage(1);
-    setDeleteOpen(false);
+    if (selectedRows.length === 0) {
+      message.warning("Không tìm thấy gói cước đã chọn");
+      return;
+    }
 
-    message.success("Đã xóa gói cước khỏi dữ liệu mẫu");
+    const unsupportedRows = selectedRows.filter(
+      (row) => !row.isSingle || row.id.startsWith("capacity-"),
+    );
+
+    if (unsupportedRows.length > 0) {
+      message.warning("Hệ thống chưa hỗ trợ xóa nhóm nhiều gói cước");
+      return;
+    }
+
+    const invalidRows = selectedRows.filter(
+      (row) => !canDeletePackage(row.status),
+    );
+
+    if (invalidRows.length > 0) {
+      message.warning(
+        "Chỉ được xóa gói cước Chưa kinh doanh, Ngưng kinh doanh hoặc Đã kết thúc",
+      );
+      return;
+    }
+
+    setDeleteTargets(selectedRows);
+    setDeleteModalOpen(true);
+  }, [loading, selectedRowKeys, tableData]);
+
+  const handleCancelDelete = () => {
+    if (deletingRef.current) return;
+
+    setDeleteModalOpen(false);
+    setDeleteTargets([]);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (deletingRef.current || deleteTargets.length === 0) {
+      return;
+    }
+
+    deletingRef.current = true;
+    setDeleting(true);
+
+    let successCount = 0;
+
+    const failedPackages: string[] = [];
+
+    try {
+      for (const row of deleteTargets) {
+        try {
+          await packageApi.remove(row.id);
+
+          successCount += 1;
+        } catch (error) {
+          failedPackages.push(`${row.name}: ${getPackageDeleteError(error)}`);
+        }
+      }
+
+      setDeleteModalOpen(false);
+      setDeleteTargets([]);
+      setSelectedRowKeys([]);
+
+      if (failedPackages.length === 0) {
+        message.success(
+          successCount === 1
+            ? "Xóa gói cước thành công"
+            : `Xóa thành công ${successCount} gói cước`,
+        );
+      } else if (successCount > 0) {
+        message.warning(
+          `Đã xóa ${successCount} gói cước. ${failedPackages.length} gói xóa thất bại.`,
+        );
+
+        message.error(failedPackages.join("; "));
+      } else {
+        message.error(failedPackages.join("; "));
+      }
+    } finally {
+      setReloadVersion((previous) => previous + 1);
+
+      deletingRef.current = false;
+      setDeleting(false);
+    }
   };
 
   useEffect(() => {
+    if (activeTab === "upgrade") {
+      setActions([
+        {
+          key: "add",
+          icon: <Plus />,
+          tooltip: "Thêm gói nâng cấp",
+          onClick: () => setUpgradeCreateOpen(true),
+        },
+        {
+          key: "delete",
+          icon: <Trash2 />,
+          tooltip: "Xóa gói nâng cấp",
+          danger: true,
+          disabled: !upgradeCanDelete,
+          onClick: () => setUpgradeDeleteVersion((previous) => previous + 1),
+        },
+      ]);
+
+      return () => {
+        setActions([]);
+      };
+    }
+
     if (activeTab !== "list") {
       setActions([]);
       return;
     }
-
     setActions([
       {
         key: "add",
@@ -278,22 +480,34 @@ function PackagesPage() {
         icon: <Trash2 />,
         tooltip: "Xóa gói cước",
         danger: true,
+        disabled: loading || deleting || selectedRowKeys.length === 0,
         onClick: handleRequestDelete,
       },
     ]);
 
     return () => setActions([]);
-  }, [activeTab, setActions, handleAdd, handleRequestDelete]);
+  }, [
+    activeTab,
+    setActions,
+    handleAdd,
+    handleRequestDelete,
+    loading,
+    deleting,
+    selectedRowKeys.length,
+    upgradeCanDelete,
+  ]);
 
   const columns: ColumnsType<PackageTableRow> = useMemo(
     () => [
       {
         title: "",
         key: "expander",
-        width: 24,
+        width: 32,
         className: "packages-expander-col",
         render: (_: unknown, row: PackageTableRow) => {
-          if (!row.isGroup) return null;
+          if (!row.isGroup || row.isSingle) {
+            return null;
+          }
 
           const expanded = expandedRowKeys.includes(row.key);
 
@@ -361,7 +575,8 @@ function PackagesPage() {
         dataIndex: "registrations",
         key: "registrations",
         width: 100,
-        render: (value: number | null) => value ?? "",
+        render: (value: number | null, row: PackageTableRow) =>
+          row.isGroup && !row.isSingle ? "" : (value ?? "—"),
       },
       {
         title: "Thời gian tạo",
@@ -403,6 +618,7 @@ function PackagesPage() {
                   tooltip: "Chỉnh sửa",
                   onClick: () => handleEdit(row),
                 },
+
                 {
                   key: "detail",
                   icon: <Info />,
@@ -424,7 +640,18 @@ function PackagesPage() {
         className="packages-tabs"
         activeKey={activeTab}
         onChange={(key) => {
-          setActiveTab(key as PackageTab);
+          const nextParams = new URLSearchParams(searchParams);
+
+          if (key === "list") {
+            nextParams.delete("tab");
+          } else {
+            nextParams.set("tab", key);
+          }
+
+          setSearchParams(nextParams, { replace: true });
+
+          setUpgradeCreateOpen(false);
+          setUpgradeCanDelete(false);
           setSelectedRowKeys([]);
         }}
         items={[
@@ -433,8 +660,12 @@ function PackagesPage() {
             label: "Quản lý gói cước",
           },
           {
+            key: "upgrade",
+            label: "Quản lý gói nâng cấp",
+          },
+          {
             key: "history",
-            label: "Lịch sử gia hạn gói cước",
+            label: "Lịch sử thanh toán gói cước",
           },
         ]}
         ariaLabel="Quản lý gói cước"
@@ -457,28 +688,7 @@ function PackagesPage() {
                       setStatusFilter((value as string) ?? "ALL");
                       resetPagination();
                     }}
-                    options={[
-                      {
-                        label: "Tất cả",
-                        value: "ALL",
-                      },
-                      {
-                        label: "Đang kinh doanh",
-                        value: "active",
-                      },
-                      {
-                        label: "Chưa kinh doanh",
-                        value: "inactive",
-                      },
-                      {
-                        label: "Ngừng kinh doanh",
-                        value: "stopped",
-                      },
-                      {
-                        label: "Đã kết thúc",
-                        value: "expired",
-                      },
-                    ]}
+                    options={STATUS_OPTIONS}
                   />
                 </div>
 
@@ -492,7 +702,7 @@ function PackagesPage() {
                       setDurationFilter((value as string) ?? "ALL");
                       resetPagination();
                     }}
-                    options={durationOptions}
+                    options={DURATION_OPTIONS}
                   />
                 </div>
               </div>
@@ -512,12 +722,24 @@ function PackagesPage() {
               </div>
             </div>
 
+            {loadError && (
+              <div
+                role="alert"
+                style={{
+                  color: "#d4380d",
+                  marginBottom: 12,
+                }}>
+                {loadError}
+              </div>
+            )}
+
             <div className="packages-table-area">
               <AppTable<PackageTableRow>
                 className="packages-table"
                 rowKey="key"
                 columns={columns}
                 dataSource={tableData}
+                loading={loading}
                 selectable
                 showSelectedCount={false}
                 rowSelection={{
@@ -526,13 +748,15 @@ function PackagesPage() {
                   preserveSelectedRowKeys: false,
                   columnWidth: 46,
                   getCheckboxProps: (row) => ({
-                    disabled: !row.isGroup,
+                    disabled: !row.isGroup || loading,
                     className: !row.isGroup ? "packages-hidden-checkbox" : "",
                   }),
                   renderCell: (_checked, row, _index, originNode) =>
                     row.isGroup ? originNode : null,
                   onChange: (keys) => {
-                    const groupIds = new Set(groups.map((group) => group.id));
+                    const groupIds = new Set(
+                      tableData.map((group) => group.key),
+                    );
 
                     setSelectedRowKeys(
                       keys.filter((key) => groupIds.has(String(key))),
@@ -551,7 +775,7 @@ function PackagesPage() {
                   expandIcon: () => null,
                 }}
                 rowClassName={(row) =>
-                  row.isGroup
+                  row.isGroup && !row.isSingle
                     ? "packages-table__group-row"
                     : "packages-table__child-row"
                 }
@@ -571,25 +795,39 @@ function PackagesPage() {
 
               {selectedRowKeys.length > 0 && (
                 <div className="packages-selected-count" aria-live="polite">
-                  {String(selectedRowKeys.length).padStart(2, "0")} nhóm đã được
+                  {String(selectedRowKeys.length).padStart(2, "0")} mục đã được
                   chọn
                 </div>
               )}
             </div>
           </>
+        ) : activeTab === "upgrade" ? (
+          <UpgradePackages
+            createOpen={upgradeCreateOpen}
+            onCloseCreate={() => setUpgradeCreateOpen(false)}
+            deleteVersion={upgradeDeleteVersion}
+            onCanDeleteChange={setUpgradeCanDelete}
+          />
         ) : (
           <PackageHistory />
         )}
       </div>
 
       <AppConfirmModal
-        open={deleteOpen}
+        open={deleteModalOpen}
         type="delete"
-        title="Xác nhận xóa gói cước"
-        description={`Bạn có chắc chắn muốn xóa ${selectedPackageIds.length} gói cước thuộc các nhóm đã chọn?`}
-        confirmText="Tiếp tục"
+        title="Xóa gói cước"
+        description={
+          deleteTargets.length === 1
+            ? `Bạn có chắc chắn muốn xóa gói cước "${deleteTargets[0].name}" không?`
+            : `Bạn có chắc chắn muốn xóa ${deleteTargets.length} gói cước đã chọn không?`
+        }
+        confirmText="Xóa"
+        cancelText="Hủy"
+        confirmLoading={deleting}
+        confirmDisabled={deleteTargets.length === 0}
         onConfirm={handleConfirmDelete}
-        onCancel={() => setDeleteOpen(false)}
+        onCancel={handleCancelDelete}
       />
     </div>
   );

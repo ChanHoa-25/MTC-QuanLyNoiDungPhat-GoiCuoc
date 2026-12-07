@@ -1,14 +1,25 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Checkbox, Form, message } from "antd";
 import { Check, X } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import AppForm from "../../../../components/common/AppForm";
 import AppInput from "../../../../components/common/AppInput";
+
+import { useAuth } from "../../../../contexts/AuthContext";
 import { useActionPanel } from "../../../../contexts/ActionPanelContext";
+import { usePermission } from "../../../../contexts/PermissionContext";
 
 import type { AppActionPanelItem } from "../../../../components/common/AppActionPanel";
-import { rolesApi, type Permission, type RoleDetail } from "../../../../api/rolesApi";
+
+import {
+  rolesApi,
+  type Permission,
+  type RoleDetail,
+} from "../../../../api/rolesApi";
+
+import { ROUTES } from "../../../../constants/route.constants";
+import { canEditRole } from "../../../../utils/roleScope";
 
 import "./RoleUpdateSettings.css";
 
@@ -21,7 +32,10 @@ interface RoleFormValues {
 interface RolePermissionGroup {
   id: string;
   name: string;
-  permissions: { id: string; name: string }[];
+  permissions: {
+    id: string;
+    name: string;
+  }[];
 }
 
 interface RoleUpdateSettingsProps {
@@ -37,69 +51,147 @@ function RoleUpdateSettings({
 }: RoleUpdateSettingsProps) {
   const navigate = useNavigate();
   const params = useParams<{ id: string }>();
+
+  const { user, isSystemUser } = useAuth();
   const { setActions } = useActionPanel();
+  const { hasPermission } = usePermission();
+
+  const canManageRoles =
+    isSystemUser || hasPermission("ROLES_MANAGE");
 
   const [form] = Form.useForm<RoleFormValues>();
+
+  const organizationId = user?.organizationId;
 
   const currentRoleId = roleId ?? params.id;
   const isCreate = !currentRoleId || currentRoleId === "create";
 
   const [role, setRole] = useState<RoleDetail | null>(null);
-  const [allPermissions, setAllPermissions] = useState<Permission[]>([]);
-  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
 
-  // Nạp danh mục quyền và thông tin vai trò
+  const [allPermissions, setAllPermissions] = useState<Permission[]>([]);
+
+  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const [createdRoleId, setCreatedRoleId] = useState<string | null>(null);
+
+  const savingRef = useRef(false);
+
   useEffect(() => {
-    let isMounted = true;
+    let active = true;
+
     const fetchData = async () => {
+      setLoading(true);
+      setLoadFailed(false);
+      setRole(null);
+      setAllPermissions([]);
+      setSelectedPermissions([]);
+      setCreatedRoleId(null);
+
+      form.resetFields();
+
       try {
-        setLoading(true);
-        const perms = await rolesApi.getPermissions().catch(() => []);
-        if (isMounted) {
-          setAllPermissions(perms);
+        if (!canManageRoles) {
+          return;
         }
+
+        if (!isSystemUser && !organizationId) {
+          throw new Error("Không xác định được tổ chức.");
+        }
+
+        const permissions = await rolesApi.getPermissions();
+
+        if (!Array.isArray(permissions) || permissions.length === 0) {
+          throw new Error("Không có danh mục quyền hợp lệ.");
+        }
+
+        if (!active) return;
+
+        setAllPermissions(permissions);
 
         if (!isCreate && currentRoleId) {
           const roleData = await rolesApi.getRoleById(currentRoleId);
-          if (isMounted && roleData) {
-            setRole(roleData);
-            form.setFieldsValue({
-              name: roleData.roleName,
-              code: roleData.roleCode,
-              description: roleData.description ?? "",
-            });
 
-            // Khởi tạo các quyền đã được gán
-            const assignedIds = (roleData.permissions || [])
-              .filter((p) => p.isAssigned)
-              .map((p) => p.id);
-            setSelectedPermissions(assignedIds);
+          if (!active) return;
+
+          if (!roleData) {
+            throw new Error("Không tìm thấy vai trò.");
           }
+          const canEdit = canEditRole(roleData, isSystemUser, organizationId);
+          if (!canEdit) {
+            throw new Error("Bạn không được chỉnh sửa vai trò này.");
+          }
+
+          if (!Array.isArray(roleData.permissions)) {
+            throw new Error("Không thể xác định quyền hiện tại của vai trò.");
+          }
+
+          const assignedIds = roleData.permissions
+            .filter((permission) => permission.isAssigned)
+            .map((permission) => permission.id);
+
+          const permissionIds = new Set(
+            permissions.map((permission) => permission.id),
+          );
+
+          if (assignedIds.some((id) => !permissionIds.has(id))) {
+            throw new Error(
+              "Danh mục quyền không đồng nhất với quyền hiện tại.",
+            );
+          }
+
+          setRole(roleData);
+
+          form.setFieldsValue({
+            name: roleData.roleName,
+            code: roleData.roleCode,
+            description: roleData.description ?? "",
+          });
+
+          setSelectedPermissions(assignedIds);
         }
-      } catch (err: unknown) {
-        console.error("Lỗi khi tải thông tin vai trò:", err);
-        message.error("Không thể tải thông tin vai trò");
+      } catch (error) {
+        if (!active) return;
+
+        setLoadFailed(true);
+
+        console.error("Lỗi khi tải thông tin vai trò:", error);
+
+        message.error(
+          error instanceof Error
+            ? error.message
+            : "Không thể tải thông tin vai trò.",
+        );
       } finally {
-        if (isMounted) {
+        if (active) {
           setLoading(false);
         }
       }
     };
 
-    fetchData();
+    void fetchData();
 
     return () => {
-      isMounted = false;
+      active = false;
     };
-  }, [currentRoleId, isCreate, form]);
+  }, [
+    currentRoleId,
+    isCreate,
+    isSystemUser,
+    organizationId,
+    form,
+    canManageRoles,
+  ]);
 
-  // Gom nhóm danh mục quyền theo Module
   const permissionGroups = useMemo<RolePermissionGroup[]>(() => {
     const map = new Map<string, RolePermissionGroup>();
 
-    for (const p of allPermissions) {
-      const groupName = p.moduleGroup || "Chức năng chung";
+    for (const permission of allPermissions) {
+      const groupName = permission.moduleGroup || "Chức năng chung";
+
       if (!map.has(groupName)) {
         map.set(groupName, {
           id: groupName,
@@ -109,8 +201,8 @@ function RoleUpdateSettings({
       }
 
       map.get(groupName)!.permissions.push({
-        id: p.id,
-        name: p.permissionName || p.permissionCode,
+        id: permission.id,
+        name: permission.permissionName || permission.permissionCode,
       });
     }
 
@@ -118,95 +210,230 @@ function RoleUpdateSettings({
   }, [allPermissions]);
 
   const handleCancel = useCallback(() => {
+    if (savingRef.current) return;
+
+    if (createdRoleId) {
+      message.warning(
+        "Vai trò đã được tạo. Bạn có thể cập nhật phân quyền sau.",
+      );
+    }
+
     if (onCancel) {
       onCancel();
       return;
     }
 
-    navigate("/settings/roles");
-  }, [navigate, onCancel]);
+    navigate(ROUTES.SETTINGS_ROLES);
+  }, [navigate, onCancel, createdRoleId]);
 
   const handleSave = useCallback(async () => {
+    if (
+      !canManageRoles ||
+      savingRef.current ||
+      loading ||
+      loadFailed ||
+      allPermissions.length === 0
+    ) {
+      return;
+    }
+
+    savingRef.current = true;
+    setSaving(true);
+
+    let savedRoleId = createdRoleId;
+
     try {
       const values = await form.validateFields();
 
+      const normalizedValues: RoleFormValues = {
+        name: values.name.trim(),
+        code: values.code.trim().toUpperCase(),
+        description: values.description?.trim() ?? "",
+      };
+
       if (onSaved) {
-        onSaved(values, selectedPermissions);
+        onSaved(normalizedValues, selectedPermissions);
         return;
       }
 
+      if (!isSystemUser && !organizationId) {
+        throw new Error("Không xác định được tổ chức.");
+      }
+
       if (isCreate) {
-        const newRole = await rolesApi.createRole({
-          roleCode: values.code,
-          roleName: values.name,
-          description: values.description,
-        });
+        if (!savedRoleId) {
+          const newRole = await rolesApi.createRole({
+            roleCode: normalizedValues.code,
+            roleName: normalizedValues.name,
+            description: normalizedValues.description,
+            organizationId: isSystemUser ? null : organizationId,
+          });
+
+          if (!newRole?.id) {
+            throw new Error("Không xác định được ID vai trò vừa tạo.");
+          }
+
+          savedRoleId = newRole.id;
+          setCreatedRoleId(newRole.id);
+        }
 
         if (selectedPermissions.length > 0) {
-          await rolesApi.assignPermissions(newRole.id, {
+          await rolesApi.assignPermissions(savedRoleId, {
             permissionIds: selectedPermissions,
           });
         }
 
-        message.success("Tạo vai trò và phân quyền thành công");
-      } else if (currentRoleId) {
+        message.success("Tạo vai trò thành công.");
+      } else {
+        if (!currentRoleId || !role) {
+          throw new Error("Không tìm thấy vai trò.");
+        }
+
+        const canEdit = canEditRole(role, isSystemUser, organizationId);
+
+        if (!canEdit) {
+          throw new Error("Bạn không được chỉnh sửa vai trò này.");
+        }
+
         await rolesApi.assignPermissions(currentRoleId, {
           permissionIds: selectedPermissions,
         });
 
-        message.success("Cập nhật phân quyền vai trò thành công");
+        message.success("Cập nhật phân quyền vai trò thành công.");
       }
 
-      navigate("/settings/roles");
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Thao tác vai trò thất bại";
-      message.error(msg);
+      navigate(ROUTES.SETTINGS_ROLES);
+    } catch (error) {
+      console.error("Lỗi khi lưu vai trò:", error);
+
+      if (isCreate && savedRoleId) {
+        message.error(
+          "Vai trò đã được tạo nhưng chưa lưu được phân quyền. Vui lòng thử lưu lại.",
+        );
+      } else {
+        const apiError = error as {
+          response?: {
+            data?: {
+              message?: string;
+            };
+          };
+          errorFields?: unknown[];
+        };
+
+        if (apiError?.errorFields) {
+          message.warning("Vui lòng kiểm tra thông tin bắt buộc.");
+        } else {
+          message.error(
+            apiError?.response?.data?.message ||
+              (error instanceof Error
+                ? error.message
+                : "Thao tác vai trò thất bại."),
+          );
+        }
+      }
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-  }, [form, isCreate, currentRoleId, selectedPermissions, onSaved, navigate]);
+  }, [
+    form,
+    isCreate,
+    isSystemUser,
+    organizationId,
+    currentRoleId,
+    createdRoleId,
+    role,
+    selectedPermissions,
+    allPermissions,
+    loading,
+    loadFailed,
+    onSaved,
+    navigate,
+    canManageRoles,
+  ]);
 
   const actions = useMemo<AppActionPanelItem[]>(
     () => [
       {
         key: "save-role",
         icon: <Check size={24} color="#52C41A" />,
-        tooltip: "Lưu thay đổi",
+        tooltip: saving ? "Đang lưu" : "Lưu thay đổi",
+        disabled:
+          !canManageRoles ||
+          loading ||
+          loadFailed ||
+          saving ||
+          allPermissions.length === 0,
         onClick: handleSave,
       },
       {
         key: "cancel-role",
         icon: <X size={24} color="#FF4D4F" />,
         tooltip: "Hủy",
+        disabled: saving,
         onClick: handleCancel,
       },
     ],
-    [handleSave, handleCancel],
+    [
+      loading,
+      loadFailed,
+      saving,
+      allPermissions.length,
+      canManageRoles,
+      handleSave,
+      handleCancel,
+    ],
   );
 
   useEffect(() => {
     setActions(actions);
+
+    return () => {
+      setActions([]);
+    };
   }, [actions, setActions]);
 
   const togglePermission = (permissionId: string, checked: boolean) => {
-    setSelectedPermissions((prev) =>
+    if (!canManageRoles || saving) return;
+
+    setSelectedPermissions((previous) =>
       checked
-        ? [...new Set([...prev, permissionId])]
-        : prev.filter((id) => id !== permissionId),
+        ? [...new Set([...previous, permissionId])]
+        : previous.filter((id) => id !== permissionId),
     );
   };
 
   const toggleGroup = (group: RolePermissionGroup, checked: boolean) => {
-    const groupIds = group.permissions.map((item) => item.id);
+    if (!canManageRoles || saving) return;
 
-    setSelectedPermissions((prev) =>
+    const groupIds = group.permissions.map((permission) => permission.id);
+
+    setSelectedPermissions((previous) =>
       checked
-        ? [...new Set([...prev, ...groupIds])]
-        : prev.filter((id) => !groupIds.includes(id)),
+        ? [...new Set([...previous, ...groupIds])]
+        : previous.filter((id) => !groupIds.includes(id)),
     );
   };
 
+  if (!canManageRoles) {
+    return (
+      <div style={{ padding: 24 }}>
+        Bạn không có quyền quản lý vai trò.
+      </div>
+    );
+  }
+
   if (loading) {
     return <div style={{ padding: 24 }}>Đang tải thông tin vai trò...</div>;
+  }
+
+  if (loadFailed) {
+    return (
+      <div style={{ padding: 24 }}>
+        Không thể tải thông tin hoặc danh mục quyền của vai trò. Vui lòng tải
+        lại trang.
+      </div>
+    );
   }
 
   if (!isCreate && !role) {
@@ -214,6 +441,12 @@ function RoleUpdateSettings({
       <div style={{ padding: 24 }}>Không tìm thấy vai trò cần cập nhật.</div>
     );
   }
+
+  const informationDisabled =
+    !canManageRoles ||
+    !isCreate ||
+    saving ||
+    createdRoleId !== null;
 
   return (
     <div className="role-update-settings">
@@ -234,8 +467,16 @@ function RoleUpdateSettings({
                 whitespace: true,
                 message: "Vui lòng nhập tên vai trò",
               },
+              {
+                max: 100,
+                message: "Tên vai trò tối đa 100 ký tự",
+              },
             ]}>
-            <AppInput width="100%" placeholder="Tên vai trò" />
+            <AppInput
+              width="100%"
+              placeholder="Tên vai trò"
+              disabled={informationDisabled}
+            />
           </Form.Item>
 
           <Form.Item
@@ -247,22 +488,52 @@ function RoleUpdateSettings({
                 whitespace: true,
                 message: "Vui lòng nhập mã vai trò",
               },
+              {
+                max: 50,
+                message: "Mã vai trò tối đa 50 ký tự",
+              },
             ]}>
             <AppInput
               width="100%"
               placeholder="Mã vai trò"
-              disabled={!isCreate}
+              disabled={informationDisabled}
             />
           </Form.Item>
 
-          <Form.Item name="description" label="Mô tả">
-            <AppInput width="100%" placeholder="Nhập mô tả" />
+          <Form.Item
+            name="description"
+            label="Mô tả"
+            rules={[
+              {
+                max: 500,
+                message: "Mô tả tối đa 500 ký tự",
+              },
+            ]}>
+            <AppInput
+              width="100%"
+              placeholder="Nhập mô tả"
+              disabled={informationDisabled}
+            />
           </Form.Item>
         </AppForm>
 
-        <p className="role-update-settings__note">
-          <span>*</span> là những trường thông tin bắt buộc
-        </p>
+        {isCreate && !createdRoleId && (
+          <p className="role-update-settings__note">
+            <span>*</span> là những trường thông tin bắt buộc
+          </p>
+        )}
+
+        {!isCreate && (
+          <p className="role-update-settings__note">
+            Hiện chỉ hỗ trợ cập nhật phân quyền chức năng.
+          </p>
+        )}
+
+        {createdRoleId && (
+          <p className="role-update-settings__note">
+            Vai trò đã được tạo. Tiếp tục lưu phân quyền.
+          </p>
+        )}
       </section>
 
       <section className="role-update-settings__permissions">
@@ -277,7 +548,9 @@ function RoleUpdateSettings({
 
           <div className="role-update-settings__table-body">
             {permissionGroups.map((group, index) => {
-              const groupIds = group.permissions.map((item) => item.id);
+              const groupIds = group.permissions.map(
+                (permission) => permission.id,
+              );
 
               const selectedCount = groupIds.filter((id) =>
                 selectedPermissions.includes(id),
@@ -305,6 +578,7 @@ function RoleUpdateSettings({
                     <Checkbox
                       checked={allChecked}
                       indeterminate={indeterminate}
+                      disabled={!canManageRoles || saving}
                       onChange={(event) =>
                         toggleGroup(group, event.target.checked)
                       }>
@@ -315,6 +589,7 @@ function RoleUpdateSettings({
                       <Checkbox
                         key={permission.id}
                         checked={selectedPermissions.includes(permission.id)}
+                        disabled={!canManageRoles || saving}
                         onChange={(event) =>
                           togglePermission(permission.id, event.target.checked)
                         }>

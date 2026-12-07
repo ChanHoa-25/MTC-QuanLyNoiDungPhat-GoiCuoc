@@ -38,6 +38,19 @@ export const facilityApi = {
 
     return response.data;
   },
+  getDescendantIds: async (id: string): Promise<string[]> => {
+    const response = await axiosInstance.get<ApiResponse<string[]>>(
+      `/Facilities/${encodeURIComponent(id)}/descendant-ids`,
+    );
+
+    const { success, data, message } = response.data;
+
+    if (!success || !Array.isArray(data)) {
+      throw new Error(message || "Không thể tải danh sách cơ sở trực thuộc.");
+    }
+
+    return data;
+  },
 
   // Thêm mới cơ sở
   create: async (data: CreateFacilityDto): Promise<ApiResponse<Facility>> => {

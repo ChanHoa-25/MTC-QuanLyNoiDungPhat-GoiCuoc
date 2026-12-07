@@ -10,6 +10,7 @@ export interface SubscriptionItem {
   status: string;
   customStorageGB?: number | null;
   customMaxDevices?: number | null;
+  autoRenew: boolean;
   customDurationMonths?: number | null;
   customPrice?: number | null;
   customPackageName?: string | null;
@@ -28,10 +29,71 @@ export interface PackageItem {
   durationMonths: number;
   status: string;
   isActive: boolean;
+  isCustom: boolean;
+  registrationStartsAt: string;
+  registrationEndsAt: string;
 }
 export interface OrganizationQuota {
   maxDevices: number | null;
   maxStorageGB: number;
+}
+export interface CurrentSubscription {
+  subscription: SubscriptionItem;
+  packageName: string | null;
+  storageGB: number | null;
+  durationMonths: number | null;
+}
+export interface CreateSubscriptionRequest {
+  organizationId: string;
+  packageId?: string | null;
+  startDate: string;
+  endDate: string;
+  status: string;
+  autoRenew: boolean;
+  customStorageGB?: number | null;
+  customMaxDevices?: number | null;
+  customDurationMonths?: number | null;
+  customPrice?: number | null;
+  customPackageName?: string | null;
+  actualPrice: number;
+  notes?: string | null;
+}
+export interface UpdateSubscriptionRequest {
+  packageId?: string | null;
+  startDate: string;
+  endDate: string;
+  status: string;
+  autoRenew?: boolean;
+  customStorageGB?: number | null;
+  customMaxDevices?: number | null;
+  customDurationMonths?: number | null;
+  customPrice?: number | null;
+  customPackageName?: string | null;
+  actualPrice: number;
+  notes?: string | null;
+}
+export interface PackageChangeRequest {
+  newPackageId?: string | null;
+  customPackageName?: string | null;
+  customStorageGB?: number | null;
+  customMaxDevices?: number | null;
+  customDurationMonths?: number | null;
+  customPrice?: number | null;
+  effectiveAt: string;
+}
+
+export interface PackageChangeItem {
+  id: string;
+  subscriptionId: string;
+  newPackageId: string | null;
+  customPackageName: string | null;
+  effectiveAt: string;
+  amount: number;
+  discount: number;
+  amountDue: number;
+  bonusDays: number;
+  changeType: string;
+  status: string;
 }
 export const subscriptionApi = {
   // Lấy toàn bộ danh sách đăng ký thuê bao
@@ -87,9 +149,9 @@ export const subscriptionApi = {
 
         return (
           sub.organizationId === organizationId &&
-          ["còn hạn", "hoạt động", "active"].includes(status) &&
+          ["còn hạn", "hoạt động", "đang hoạt động", "active"].includes(status) &&
           new Date(sub.startDate).getTime() <= now &&
-          new Date(sub.endDate).getTime() >= now
+          new Date(sub.endDate).getTime() > now
         );
       })
       .sort(
@@ -112,45 +174,171 @@ export const subscriptionApi = {
   getOrganizationStorageQuota: async (
     organizationId?: string,
   ): Promise<number> => {
-    if (!organizationId) return 0;
-    try {
-      const [subs, pkgs] = await Promise.all([
-        subscriptionApi.getSubscriptions(),
-        subscriptionApi.getPackages(),
-      ]);
+    const quota = await subscriptionApi.getOrganizationQuota(organizationId);
 
-      const orgSub =
-        subs.find(
-          (s) =>
-            s.organizationId === organizationId &&
-            (s.status?.toLowerCase().includes("hoạt động") ||
-              s.status?.toLowerCase().includes("còn hạn") ||
-              s.status?.toLowerCase().includes("active")),
-        ) || subs.find((s) => s.organizationId === organizationId);
+    return quota.maxStorageGB;
+  },
+  // Lấy gói cước hiện tại của tổ chức
+  getCurrentSubscription: async (
+    organizationId: string,
+  ): Promise<CurrentSubscription | null> => {
+    if (!organizationId) return null;
 
-      if (!orgSub) return 0;
+    const response =
+      await axiosInstance.get<ApiResponse<SubscriptionItem[]>>(
+        "/Subscriptions",
+      );
 
-      if (
-        typeof orgSub.customStorageGB === "number" &&
-        orgSub.customStorageGB > 0
-      ) {
-        return orgSub.customStorageGB;
+    if (!response.data.success || !Array.isArray(response.data.data)) {
+      throw new Error(
+        response.data.message || "Không thể tải thông tin gói cước.",
+      );
+    }
+
+    const now = Date.now();
+
+    const subscription = response.data.data
+      .filter((item) => {
+        const startDate = new Date(item.startDate).getTime();
+        const endDate = new Date(item.endDate).getTime();
+        const status = item.status.trim().toLowerCase();
+
+        return (
+          item.organizationId === organizationId &&
+          ["còn hạn", "hoạt động", "đang hoạt động", "active"].includes(
+            status,
+          ) &&
+          startDate <= now &&
+          endDate > now
+        );
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.startDate).getTime() - new Date(a.startDate).getTime(),
+      )[0];
+
+    if (!subscription) return null;
+
+    let packageInfo: PackageItem | null = null;
+
+    if (subscription.packageId) {
+      const packageResponse = await axiosInstance.get<ApiResponse<PackageItem>>(
+        `/Packages/${encodeURIComponent(subscription.packageId)}`,
+      );
+
+      if (!packageResponse.data.success || !packageResponse.data.data) {
+        throw new Error(
+          packageResponse.data.message || "Không thể tải chi tiết gói cước.",
+        );
       }
 
-      if (orgSub.packageId) {
-        const pkg = pkgs.find((p) => p.id === orgSub.packageId);
-        if (
-          pkg &&
-          typeof pkg.maxStorageGB === "number" &&
-          pkg.maxStorageGB > 0
-        ) {
-          return pkg.maxStorageGB;
-        }
-      }
+      packageInfo = packageResponse.data.data;
+    }
 
-      return 0;
-    } catch {
-      return 0;
+    return {
+      subscription,
+
+      packageName:
+        subscription.customPackageName ?? packageInfo?.packageName ?? null,
+
+      storageGB:
+        subscription.customStorageGB ?? packageInfo?.maxStorageGB ?? null,
+
+      durationMonths:
+        subscription.customDurationMonths ??
+        packageInfo?.durationMonths ??
+        null,
+    };
+  },
+  createSubscription: async (
+    data: CreateSubscriptionRequest,
+  ): Promise<SubscriptionItem> => {
+    const response = await axiosInstance.post<ApiResponse<SubscriptionItem>>(
+      "/Subscriptions",
+      data,
+    );
+
+    if (!response.data.success || !response.data.data) {
+      throw new Error(response.data.message || "Không thể đăng ký gói cước");
+    }
+
+    return response.data.data;
+  },
+  getSubscriptionById: async (id: string): Promise<SubscriptionItem> => {
+    const response = await axiosInstance.get<ApiResponse<SubscriptionItem>>(
+      `/Subscriptions/${encodeURIComponent(id)}`,
+    );
+
+    if (!response.data.success || !response.data.data) {
+      throw new Error(
+        response.data.message || "Không thể tải thông tin thuê bao",
+      );
+    }
+
+    return response.data.data;
+  },
+
+  updateSubscription: async (
+    id: string,
+    payload: UpdateSubscriptionRequest,
+  ): Promise<SubscriptionItem> => {
+    const response = await axiosInstance.put<ApiResponse<SubscriptionItem>>(
+      `/Subscriptions/${encodeURIComponent(id)}`,
+      payload,
+    );
+
+    if (!response.data.success || !response.data.data) {
+      throw new Error(response.data.message || "Không thể cập nhật thuê bao");
+    }
+
+    return response.data.data;
+  },
+  getPackageChanges: async (
+    subscriptionId: string,
+  ): Promise<PackageChangeItem[]> => {
+    const response = await axiosInstance.get<ApiResponse<PackageChangeItem[]>>(
+      `/Subscriptions/${encodeURIComponent(subscriptionId)}/package-changes`,
+    );
+
+    if (!response.data.success || !Array.isArray(response.data.data)) {
+      throw new Error(
+        response.data.message || "Không thể tải lịch thay đổi gói cước",
+      );
+    }
+
+    return response.data.data;
+  },
+
+  schedulePackageChange: async (
+    subscriptionId: string,
+    payload: PackageChangeRequest,
+  ): Promise<PackageChangeItem> => {
+    const response = await axiosInstance.post<ApiResponse<PackageChangeItem>>(
+      `/Subscriptions/${encodeURIComponent(subscriptionId)}/package-changes`,
+      payload,
+    );
+
+    if (!response.data.success || !response.data.data) {
+      throw new Error(
+        response.data.message || "Không thể đặt lịch thay đổi gói cước",
+      );
+    }
+
+    return response.data.data;
+  },
+
+  cancelPackageChange: async (
+    subscriptionId: string,
+    changeId: string,
+  ): Promise<void> => {
+    const response = await axiosInstance.delete<ApiResponse<boolean>>(
+      `/Subscriptions/${encodeURIComponent(subscriptionId)}/package-changes/${encodeURIComponent(changeId)}`,
+    );
+
+    if (!response.data.success || response.data.data !== true) {
+      throw new Error(
+        response.data.message || "Không thể hủy lịch thay đổi gói cước",
+      );
     }
   },
 };

@@ -1,13 +1,19 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { message } from "antd";
+import dayjs from "dayjs";
 
 import { ROUTES } from "../../../constants/route.constants";
 
 import { useDevices } from "../../../contexts/DeviceContext";
+import { usePermission } from "../../../contexts/PermissionContext";
 
 import AppButton from "../../../components/common/AppButton";
+import AppModal from "../../../components/common/AppModal";
 import AppTabs from "../../../components/common/AppTabs";
 import type { AppTabItem } from "../../../components/common/AppTabs";
+import deviceApi from "../../../api/deviceApi";
+import type { DeviceActivationCodeResponse } from "../../../api/deviceApi";
 
 import DeviceInfo from "./DeviceInfo";
 import DeviceSchedule from "./DeviceSchedule";
@@ -47,10 +53,16 @@ function DeviceDetailPage() {
   const { id } = useParams<{ id: string }>();
 
   // Lấy dữ liệu thiết bị từ DeviceContext
-  const { getDeviceById } = useDevices();
+  const { getDeviceById, loading: devicesLoading } = useDevices();
+  const { hasPermission } = usePermission();
+  const canManageDevices = hasPermission("DEVICE_MANAGE");
 
   // Tab đang được chọn
   const [activeTab, setActiveTab] = useState<DeviceDetailTab>("info");
+  const [activationOpen, setActivationOpen] = useState(false);
+  const [activationLoading, setActivationLoading] = useState(false);
+  const [activationCode, setActivationCode] =
+    useState<DeviceActivationCodeResponse | null>(null);
 
   // Lấy thông tin thiết bị theo ID trên URL
   const device = id ? getDeviceById(id) : undefined;
@@ -69,7 +81,39 @@ function DeviceDetailPage() {
     navigate(`${ROUTES.DEVICES}/${device.id}/edit`);
   };
 
+  const handleGenerateActivationCode = async () => {
+    if (!device || activationLoading) return;
+
+    setActivationOpen(true);
+    setActivationLoading(true);
+    setActivationCode(null);
+
+    try {
+      const result = await deviceApi.generateActivationCode(device.id);
+      setActivationCode(result);
+    } catch (error) {
+      setActivationOpen(false);
+      message.error(
+        error instanceof Error
+          ? error.message
+          : "Không thể tạo mã đăng nhập thiết bị.",
+      );
+    } finally {
+      setActivationLoading(false);
+    }
+  };
+
   // Kiểm tra thiết bị có tồn tại không
+  if (!device && devicesLoading) {
+    return (
+      <div className="device-detail-page">
+        <div className="device-detail-page__panel">
+          <h2>Đang tải thiết bị...</h2>
+        </div>
+      </div>
+    );
+  }
+
   if (!device) {
     return (
       <div className="device-detail-page">
@@ -99,7 +143,13 @@ function DeviceDetailPage() {
         return (
           <div className="device-detail-page__info-layout">
             {/* Thông tin thiết bị bên trái */}
-            <DeviceInfo device={device} onEdit={handleEdit} />
+            <DeviceInfo
+              device={device}
+              onEdit={canManageDevices ? handleEdit : undefined}
+              onGenerateActivationCode={
+                canManageDevices ? handleGenerateActivationCode : undefined
+              }
+            />
 
             {/* Lịch phát thiết bị bên phải */}
             <DeviceSchedule deviceId={device.id} />
@@ -132,6 +182,53 @@ function DeviceDetailPage() {
       <div className="device-detail-page__content" data-device-id={device.id}>
         {renderTabContent()}
       </div>
+
+      <AppModal
+        open={activationOpen}
+        title="Mã đăng nhập thiết bị"
+        width={460}
+        onCancel={() => setActivationOpen(false)}
+        footer={
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <AppButton
+              variant="outline"
+              width={130}
+              disabled={activationLoading}
+              onClick={() => setActivationOpen(false)}>
+              Đóng
+            </AppButton>
+            <AppButton
+              variant="primary"
+              width={150}
+              loading={activationLoading}
+              onClick={handleGenerateActivationCode}>
+              Tạo mã mới
+            </AppButton>
+          </div>
+        }>
+        {activationLoading && <p>Đang tạo mã đăng nhập...</p>}
+        {activationCode && (
+          <div style={{ textAlign: "center" }}>
+            <img
+              src={activationCode.qrCodeDataUrl}
+              alt="Mã QR đăng nhập thiết bị"
+              width={220}
+              height={220}
+              style={{ display: "block", margin: "0 auto 12px" }}
+            />
+            <p>
+              Mã thiết bị: <strong>{activationCode.deviceCode}</strong>
+            </p>
+            <p>
+              Mã 6 số: <strong style={{ fontSize: 24 }}>{activationCode.otp}</strong>
+            </p>
+            <p>
+              Hết hạn: {dayjs(activationCode.expiresAt).format("DD/MM/YYYY HH:mm:ss")}
+            </p>
+            <p>Mỗi mã chỉ dùng một lần. Tạo mã mới sẽ vô hiệu mã hiện tại.</p>
+          </div>
+        )}
+      </AppModal>
     </div>
   );
 }

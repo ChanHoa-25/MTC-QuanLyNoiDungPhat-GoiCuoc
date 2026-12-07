@@ -1,228 +1,395 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, SquarePen, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { message } from "antd";
+import { Check, SquarePen, X } from "lucide-react";
+import { Navigate } from "react-router-dom";
 
-import AppSelect from "../../../components/common/AppSelect";
-import AppButton from "../../../components/common/AppButton";
-import type { AppActionPanelItem } from "../../../components/common/AppActionPanel";
-import { useActionPanel } from "../../../contexts/ActionPanelContext";
-import { authApi } from "../../../api/authApi";
 import { systemSettingApi } from "../../../api/systemSettingApi";
+import type {
+  TimezoneItemDto,
+  UserPersonalSettingDto,
+} from "../../../api/systemSettingApi";
+import type { AppActionPanelItem } from "../../../components/common/AppActionPanel";
+import AppButton from "../../../components/common/AppButton";
+import AppSelect from "../../../components/common/AppSelect";
+import { ROUTES } from "../../../constants/route.constants";
+import { useActionPanel } from "../../../contexts/ActionPanelContext";
+import { useAuth } from "../../../contexts/AuthContext";
+import { authStorage } from "../../../utils/authStorage";
 
 import "./PersonalSettings.css";
 
-type NewsViewMode = "table" | "grid";
+type NewsViewMode = "Table" | "Calendar";
 
-const timezoneOptions = [
-  {
-    label: "Hà Nội (GMT+07:00)",
-    value: "Asia/Ho_Chi_Minh",
-  },
-  {
-    label: "Bangkok (GMT+07:00)",
-    value: "Asia/Bangkok",
-  },
-  {
-    label: "Singapore (GMT+08:00)",
-    value: "Asia/Singapore",
-  },
-  {
-    label: "Tokyo (GMT+09:00)",
-    value: "Asia/Tokyo",
-  },
-];
+interface PersonalSettingsState {
+  userId: string;
+  timezone: string;
+  newsViewMode: NewsViewMode;
+}
 
 const newsViewOptions = [
   {
     label: "Dạng bảng",
-    value: "table",
+    value: "Table",
   },
   {
-    label: "Dạng lưới",
-    value: "grid",
+    label: "Dạng lưới (chưa hỗ trợ lưu)",
+    value: "Grid",
+    disabled: true,
   },
 ];
 
+function readPersonalSettings(
+  data: UserPersonalSettingDto,
+  userId: string,
+): PersonalSettingsState {
+  if (data.userId?.toLowerCase() !== userId.toLowerCase()) {
+    throw new Error("Cấu hình trả về không thuộc tài khoản hiện tại.");
+  }
+
+  const timezone = data.timezone?.trim();
+
+  if (!timezone) {
+    throw new Error("API chưa trả về múi giờ cá nhân.");
+  }
+
+  const mode = data.broadcastViewMode?.trim().toLowerCase() ?? "";
+
+  if (["table", "bảng", "dạng bảng"].includes(mode)) {
+    return {
+      userId,
+      timezone,
+      newsViewMode: "Table",
+    };
+  }
+
+  if (["calendar", "lịch", "dạng lịch"].includes(mode)) {
+    return {
+      userId,
+      timezone,
+      newsViewMode: "Calendar",
+    };
+  }
+
+  throw new Error("API trả về chế độ xem bản tin không hợp lệ.");
+}
+
 function PersonalSettings() {
+  const { user, isSystemUser } = useAuth();
   const { setActions } = useActionPanel();
 
-  const [savedSettings, setSavedSettings] = useState({
-    timezone: "Asia/Ho_Chi_Minh",
-    newsViewMode: "table" as NewsViewMode,
-  });
+  const userId = isSystemUser ? null : user?.userId;
 
-  const [timezone, setTimezone] = useState("Asia/Ho_Chi_Minh");
-  const [newsViewMode, setNewsViewMode] = useState<NewsViewMode>("table");
-  const [isEditing, setIsEditing] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [savedSettings, setSavedSettings] =
+    useState<PersonalSettingsState | null>(null);
 
-  // Nạp cấu hình cá nhân từ Backend
+  const [draft, setDraft] = useState<PersonalSettingsState | null>(null);
+
+  const [timezones, setTimezones] = useState<TimezoneItemDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState("");
+
+  const savingRef = useRef(false);
+
   useEffect(() => {
-    let isMounted = true;
-    const fetchPersonalSetting = async () => {
+    if (!userId) {
+      setLoading(false);
+      setSavedSettings(null);
+      setDraft(null);
+      setTimezones([]);
+      setLoadError("");
+      return;
+    }
+
+    let active = true;
+
+    const sessionVersion = authStorage.getSessionVersion();
+
+    const isCurrent = () =>
+      active && sessionVersion === authStorage.getSessionVersion();
+
+    setLoading(true);
+    setLoadError("");
+    setSavedSettings(null);
+    setDraft(null);
+    setTimezones([]);
+
+    const loadSettings = async () => {
       try {
-        const user = await authApi.getMe().catch(() => null);
-        if (!user?.userId) return;
+        const [data, availableTimezones] = await Promise.all([
+          systemSettingApi.getCurrentUserPersonalSetting(),
+          systemSettingApi.getTimezones(),
+        ]);
 
-        const res = await systemSettingApi.getUserPersonalSetting(user.userId);
-        if (isMounted && res) {
-          const loadedTz = res.timezone || "Asia/Ho_Chi_Minh";
-          const loadedMode = (
-            res.broadcastViewMode?.toLowerCase() === "grid" ? "grid" : "table"
-          ) as NewsViewMode;
+        if (!isCurrent()) return;
 
-          setSavedSettings({
-            timezone: loadedTz,
-            newsViewMode: loadedMode,
-          });
-          setTimezone(loadedTz);
-          setNewsViewMode(loadedMode);
+        const loadedSettings = readPersonalSettings(data, userId);
+
+        if (!Array.isArray(availableTimezones)) {
+          throw new Error("Danh sách múi giờ trả về không hợp lệ.");
         }
-      } catch (err) {
-        console.warn("Chưa có cấu hình cá nhân trên Backend, sử dụng mặc định:", err);
+
+        setSavedSettings(loadedSettings);
+        setTimezones(availableTimezones);
+      } catch (error: unknown) {
+        if (!isCurrent()) return;
+
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : "Không thể tải cấu hình cá nhân.",
+        );
+      } finally {
+        if (isCurrent()) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchPersonalSetting();
+    void loadSettings();
 
     return () => {
-      isMounted = false;
+      active = false;
     };
-  }, []);
+  }, [userId]);
 
-  // Bật chế độ chỉnh sửa
+  const canEdit =
+    Boolean(userId) && !loading && savedSettings?.userId === userId;
+
+  const isEditing = canEdit && draft?.userId === userId;
+
+  const displayedSettings = canEdit ? (draft ?? savedSettings) : null;
+
+  const hasChanges =
+    draft !== null &&
+    savedSettings !== null &&
+    (draft.timezone !== savedSettings.timezone ||
+      draft.newsViewMode !== savedSettings.newsViewMode);
+
+  const timezoneOptions = timezones.map((item) => ({
+    label: item.displayName,
+    value: item.id,
+  }));
+
+  if (
+    savedSettings &&
+    !timezoneOptions.some((option) => option.value === savedSettings.timezone)
+  ) {
+    timezoneOptions.unshift({
+      label: savedSettings.timezone,
+      value: savedSettings.timezone,
+    });
+  }
+
   const handleEdit = useCallback(() => {
-    setIsEditing(true);
+    if (!canEdit || !savedSettings || savingRef.current) {
+      return;
+    }
+
+    setDraft({ ...savedSettings });
+  }, [canEdit, savedSettings]);
+
+  const handleCancel = useCallback(() => {
+    if (savingRef.current) return;
+
+    setDraft(null);
   }, []);
 
-  // Lưu cấu hình cá nhân
   const handleSave = useCallback(async () => {
+    if (
+      !canEdit ||
+      !userId ||
+      !draft ||
+      !savedSettings ||
+      !hasChanges ||
+      savingRef.current
+    ) {
+      return;
+    }
+
+    if (draft.userId !== userId) {
+      return;
+    }
+
+    const sessionVersion = authStorage.getSessionVersion();
+
+    savingRef.current = true;
+    setSaving(true);
+
     try {
-      setLoading(true);
-      const user = await authApi.getMe().catch(() => null);
-      if (!user?.userId) {
-        message.warning("Vui lòng đăng nhập để lưu cấu hình cá nhân");
+      const data = await systemSettingApi.updateCurrentUserPersonalSetting({
+        timezone: draft.timezone,
+        broadcastViewMode:
+          draft.newsViewMode !== savedSettings.newsViewMode
+            ? draft.newsViewMode
+            : undefined,
+      });
+
+      if (sessionVersion !== authStorage.getSessionVersion()) {
         return;
       }
 
-      await systemSettingApi.updateUserPersonalSetting({
-        userId: user.userId,
-        timezone,
-        broadcastViewMode: newsViewMode,
-      });
+      const updatedSettings = readPersonalSettings(data, userId);
 
-      setSavedSettings({ timezone, newsViewMode });
-      setIsEditing(false);
-      message.success("Lưu cấu hình cá nhân thành công!");
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Lỗi khi lưu cấu hình cá nhân";
-      message.error(msg);
+      setSavedSettings(updatedSettings);
+      setDraft(null);
+
+      message.success("Đã lưu cấu hình cá nhân.");
+    } catch (error: unknown) {
+      if (sessionVersion === authStorage.getSessionVersion()) {
+        message.error(
+          error instanceof Error
+            ? error.message
+            : "Không thể lưu cấu hình cá nhân.",
+        );
+      }
     } finally {
-      setLoading(false);
+      savingRef.current = false;
+
+      if (sessionVersion === authStorage.getSessionVersion()) {
+        setSaving(false);
+      }
     }
-  }, [timezone, newsViewMode]);
+  }, [canEdit, draft, hasChanges, savedSettings, userId]);
 
-  // Khôi phục dữ liệu đã lưu
-  const handleCancel = useCallback(() => {
-    setTimezone(savedSettings.timezone);
-    setNewsViewMode(savedSettings.newsViewMode);
-    setIsEditing(false);
-    message.info("Đã khôi phục cấu hình cá nhân ban đầu");
-  }, [savedSettings]);
-
-  // Danh sách action của trang
-  const actions = useMemo<AppActionPanelItem[]>(() => {
-    if (isEditing) {
-      return [
-        {
-          key: "save-personal-settings",
-          icon: <Check size={24} color="#52C41A" />,
-          tooltip: "Lưu thay đổi",
-          onClick: handleSave,
-        },
-        {
-          key: "cancel-personal-settings",
-          icon: <X size={24} color="#FF4D4F" />,
-          tooltip: "Hủy",
-          onClick: handleCancel,
-        },
-      ];
-    }
-
-    return [
-      {
-        key: "edit-personal-settings",
-        icon: <SquarePen size={24} />,
-        tooltip: "Chỉnh sửa cấu hình cá nhân",
-        onClick: handleEdit,
-      },
-    ];
-  }, [isEditing, handleEdit, handleSave, handleCancel]);
-
-  // Đăng ký ActionPanel
   useEffect(() => {
+    if (!userId) {
+      setActions([]);
+      return;
+    }
+
+    const actions: AppActionPanelItem[] = isEditing
+      ? [
+          {
+            key: "save-personal-settings",
+            icon: <Check size={24} color="#52C41A" />,
+            tooltip: "Lưu thay đổi",
+            onClick: handleSave,
+            disabled: !hasChanges || saving,
+          },
+          {
+            key: "cancel-personal-settings",
+            icon: <X size={24} color="#FF4D4F" />,
+            tooltip: "Hủy",
+            onClick: handleCancel,
+            disabled: saving,
+          },
+        ]
+      : [
+          {
+            key: "edit-personal-settings",
+            icon: <SquarePen size={24} />,
+            tooltip: "Chỉnh sửa cấu hình cá nhân",
+            onClick: handleEdit,
+            disabled: !canEdit,
+          },
+        ];
+
     setActions(actions);
-  }, [actions, setActions]);
 
-  // Dọn dẹp khi rời trang
-  useEffect(() => {
     return () => {
       setActions([]);
     };
-  }, [setActions]);
+  }, [
+    canEdit,
+    handleCancel,
+    handleEdit,
+    handleSave,
+    hasChanges,
+    isEditing,
+    saving,
+    setActions,
+    userId,
+  ]);
+
+  if (!userId) {
+    return <Navigate to={ROUTES.FORBIDDEN} replace />;
+  }
 
   return (
     <div className="personal-settings">
       <h2 className="personal-settings__title">Cấu hình cá nhân</h2>
 
-      <div className="personal-settings__form">
-        {/* Múi giờ */}
+      {loadError && (
+        <p className="personal-settings__error" role="alert">
+          {loadError}
+        </p>
+      )}
+
+      <div className="personal-settings__form" aria-busy={loading || saving}>
         <div className="personal-settings__row">
-          <label className="personal-settings__label">Múi giờ</label>
+          <label
+            htmlFor="personal-settings-timezone"
+            className="personal-settings__label">
+            Múi giờ
+          </label>
 
           <AppSelect
+            id="personal-settings-timezone"
             width={325}
-            value={timezone}
-            disabled={!isEditing || loading}
+            placeholder="Chọn múi giờ"
+            value={displayedSettings?.timezone}
+            loading={loading}
+            disabled={!isEditing || saving}
             options={timezoneOptions}
-            onChange={(value) => setTimezone(value)}
+            onChange={(timezone: string) => {
+              setDraft((current) =>
+                current ? { ...current, timezone } : current,
+              );
+            }}
           />
         </div>
 
-        {/* Chế độ xem bản tin */}
         <div className="personal-settings__row">
-          <label className="personal-settings__label">Chế độ xem bản tin</label>
+          <label
+            htmlFor="personal-settings-view-mode"
+            className="personal-settings__label">
+            Chế độ xem bản tin
+          </label>
 
           <AppSelect
+            id="personal-settings-view-mode"
             width={325}
-            value={newsViewMode}
-            disabled={!isEditing || loading}
+            placeholder={
+              displayedSettings?.newsViewMode === "Calendar"
+                ? "Chế độ đã lưu chưa có trong danh sách"
+                : "Chọn chế độ xem"
+            }
+            value={
+              displayedSettings?.newsViewMode === "Table" ? "Table" : undefined
+            }
+            disabled={!isEditing || saving}
             options={newsViewOptions}
-            onChange={(value) => setNewsViewMode(value as NewsViewMode)}
+            onChange={(value: string) => {
+              if (value !== "Table") return;
+
+              setDraft((current) =>
+                current
+                  ? {
+                      ...current,
+                      newsViewMode: "Table",
+                    }
+                  : current,
+              );
+            }}
           />
         </div>
 
-        {/* Nút hành động trực quan khi chỉnh sửa */}
         {isEditing && (
-          <div
-            style={{
-              marginTop: 24,
-              display: "flex",
-              gap: 12,
-              paddingLeft: 173,
-            }}>
+          <div className="personal-settings__footer">
             <AppButton
               variant="outline"
-              disabled={loading}
+              disabled={saving}
               onClick={handleCancel}>
               Hủy
             </AppButton>
+
             <AppButton
               variant="primary"
-              disabled={loading}
+              loading={saving}
+              disabled={!hasChanges || saving}
               onClick={handleSave}>
-              {loading ? "Đang lưu..." : "Lưu thay đổi"}
+              Lưu thay đổi
             </AppButton>
           </div>
         )}

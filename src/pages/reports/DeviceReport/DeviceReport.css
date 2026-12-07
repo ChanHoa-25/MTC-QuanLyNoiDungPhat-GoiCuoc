@@ -1,0 +1,300 @@
+.device-report {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.device-report__filter {
+  display: grid;
+  gap: 8px;
+  width: min(240px, 100%);
+  margin-bottom: 24px;
+}
+
+.device-report__filter label {
+  color: #4d4d4d;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.device-report .device-report__filter .ant-select {
+  width: 100%;
+  height: 44px;
+}
+
+.device-report__overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: start;
+  gap: 24px;
+  padding: 24px;
+  background: #ffffff;
+  border-radius: 14px;
+}
+
+.device-report__chart {
+  min-width: 0;
+}
+
+.device-report__overview h2,
+.device-report__performance h2 {
+  margin: 0 0 16px;
+  color: #e05200;
+  font-size: 19px;
+  line-height: 26px;
+}
+
+.device-report__performance {
+  padding: 24px;
+  background: #fff;
+  border-radius: 14px;
+}
+
+.device-report__detail {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 18px 30px 32px;
+}
+
+.device-report__performance .ant-alert {
+  margin-bottom: 16px;
+}
+
+.device-report__performance .ant-table-thead > tr > th {
+  color: #e05200;
+  background: #fce2d3;
+}
+
+.device-report__detail-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.device-report__detail-heading h2 {
+  margin: 0;
+  font-size: 23px;
+  line-height: 30px;
+}
+
+.device-report__detail-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 28px;
+  max-width: 920px;
+  margin-bottom: 18px;
+}
+
+.device-report__detail-filter > span {
+  display: block;
+  margin-bottom: 8px;
+  color: #4d4d4d;
+  font-weight: 600;
+}
+
+.device-report__detail-pickers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.device-report__detail-pickers .ant-picker {
+  height: 44px;
+}
+
+.device-report__metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+  max-width: 748px;
+  margin-bottom: 42px;
+}
+
+.device-report__detail-charts {
+  display: grid;
+  gap: 32px;
+  padding-inline: clamp(0px, 2vw, 38px);
+}
+
+.device-report__history-chart {
+  min-width: 0;
+  max-width: 580px;
+}
+
+.device-report__history-chart h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  .device-report__overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .device-report__overview,
+  .device-report__detail {
+    padding: 16px;
+  }
+
+  .device-report__detail-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .device-report__metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+}
+
+.device-report__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 24px;
+}
+
+.device-report__dates {
+  width: min(380px, 100%);
+}
+
+.device-report__dates .ant-picker {
+  height: 44px;
+}
+
+.device-report__overview--top {
+  margin-bottom: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.device-report__plot {
+  display: grid;
+  place-items: center;
+  height: 285px;
+  min-width: 0;
+}
+
+.device-report__pie-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(105px, 36%);
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  gap: 12px;
+}
+
+.device-report__pie {
+  height: 100%;
+  min-width: 0;
+}
+
+.device-report__legend {
+  display: grid;
+  gap: 8px;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  color: #595959;
+  font-size: 13px;
+}
+
+.device-report__legend li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.device-report__legend li > span {
+  flex: 0 0 12px;
+  height: 8px;
+}
+
+.device-report__chart-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 4px 12px;
+}
+
+/* Chi tiết Báo cáo Thiết bị */
+
+.device-report__detail-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  column-gap: 56px;
+  row-gap: 40px;
+  padding-inline: clamp(0px, 2vw, 38px);
+}
+
+.device-report__history-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+.device-report__history-chart h2 {
+  margin: 0 0 8px;
+  color: #e05200;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.device-report__history-chart-content {
+  width: 100%;
+  min-width: 0;
+  min-height: 260px;
+}
+
+.device-report__history-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 260px;
+  padding: 16px;
+}
+
+.device-report__detail-note {
+  max-width: 950px;
+  margin: 28px 0 0;
+  color: #888888;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+@media (max-width: 1100px) {
+  .device-report__detail-charts {
+    column-gap: 28px;
+  }
+}
+
+@media (max-width: 768px) {
+  .device-report__detail-charts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    padding-inline: 0;
+  }
+
+  .device-report__history-chart {
+    max-width: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .device-report__overview--top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

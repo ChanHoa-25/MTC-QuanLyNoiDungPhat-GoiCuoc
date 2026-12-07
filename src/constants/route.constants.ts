@@ -26,13 +26,16 @@ export const ROUTES = {
   BROADCAST_APPROVE: "/broadcasts/:id/approve",
 
   REPORTS: "/reports",
+  REPORTS_FACILITIES: "/reports/facilities",
+  REPORTS_SOURCE_OVERVIEW: "/reports/source-overview",
+  REPORTS_DEVICE_OVERVIEW: "/reports/device-overview",
+  REPORTS_BROADCAST_OVERVIEW: "/reports/broadcast-overview",
 
   SETTINGS: "/settings",
   SETTINGS_CATEGORIES: "/settings/categories",
   SETTINGS_ROLES: "/settings/roles",
   SETTINGS_DISTRIBUTORS: "/settings/distributors",
   SETTINGS_LOGS: "/settings/logs",
-  SETTINGS_NEWS_MODE: "/settings/news-mode",
   SETTINGS_SYSTEM: "/settings/system",
   SETTINGS_PERSONAL: "/settings/personal",
 
@@ -42,18 +45,22 @@ export const ROUTES = {
 
 // Các đường dẫn dành riêng cho System User
 export const SYSTEM_ROUTES = {
-  ROOT: "/system",
+  DASHBOARD: ROUTES.DASHBOARD,
 
-  DASHBOARD: "/system/dashboard",
-  ORGANIZATIONS: "/system/organizations",
-  NOTIFICATIONS: "/system/notifications",
-  PACKAGES: "/system/packages",
-  REPORTS: "/system/reports",
+  ORGANIZATIONS: "/organizations",
+  NOTIFICATIONS: "/notifications",
+  PACKAGES: "/packages",
 
-  SETTINGS: "/system/settings",
-  SETTINGS_CATEGORIES: "/system/settings/categories",
-  SETTINGS_ROLES: "/system/settings/roles",
-  SETTINGS_DISTRIBUTORS: "/system/settings/distributors",
-  SETTINGS_LOGS: "/system/settings/logs",
-  SETTINGS_NEWS_MODE: "/system/settings/news-mode",
+  REPORTS: "/reports",
+  REPORTS_DEVICES: "/reports/devices",
+  REPORTS_BROADCASTS: "/reports/broadcasts",
+  REPORTS_SOURCES: "/reports/sources",
+  REPORTS_STORAGE: "/reports/storage",
+  REPORTS_REVENUE: "/reports/revenue",
+
+  SETTINGS: ROUTES.SETTINGS,
+  SETTINGS_CATEGORIES: ROUTES.SETTINGS_CATEGORIES,
+  SETTINGS_ROLES: ROUTES.SETTINGS_ROLES,
+  SETTINGS_DISTRIBUTORS: ROUTES.SETTINGS_DISTRIBUTORS,
+  SETTINGS_LOGS: ROUTES.SETTINGS_LOGS,
 } as const;

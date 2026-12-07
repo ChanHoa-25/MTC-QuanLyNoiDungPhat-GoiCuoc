@@ -149,6 +149,14 @@
 }
 
 /* Thanh thao tác bên phải */
+.facility-broadcasts__approve-icon {
+  color: #10a600;
+}
+
+.facility-broadcasts__actions .app-action-panel__button:disabled {
+  opacity: 0.62;
+}
+
 .facility-broadcasts__actions {
   flex-shrink: 0;
   align-self: flex-start;

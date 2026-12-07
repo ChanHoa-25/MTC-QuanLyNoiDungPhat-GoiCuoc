@@ -1,17 +1,24 @@
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Dayjs } from "dayjs";
-import dayjs from "dayjs";
-import { Switch, message } from "antd";
+import { Switch, Spin, message } from "antd";
 import type { TableProps } from "antd";
+import { useNavigate } from "react-router-dom";
+import { LogOut } from "lucide-react";
 
 import AppHeader from "../../layouts/components/AppHeader";
 import AppButton from "../../components/common/AppButton/AppButton";
 import AppSearch from "../../components/common/AppSearch";
 import AppDatePicker from "../../components/common/AppDatePicker";
 import AppTable from "../../components/common/AppTable/AppTable";
+import AppActionPanel from "../../components/common/AppActionPanel";
+
+import { subscriptionApi } from "../../api/subscriptionApi";
+import type { CurrentSubscription } from "../../api/subscriptionApi";
+
+import { useAuth } from "../../contexts/AuthContext";
+import { ROUTES } from "../../constants/route.constants";
 
 import Logo from "../../assets/images/Logo.png";
-import { mockSubscription } from "./profile.mock";
 
 import "./RenewalHistoryPage.css";
 
@@ -24,72 +31,6 @@ interface RenewalHistory {
   price: string;
   paymentMethod: string;
 }
-
-const mockRenewalHistory: RenewalHistory[] = [
-  {
-    id: "1",
-    renewer: "Nguyễn Văn A",
-    phone: "0951454354",
-    renewedAt: "25/07/2021 19:00:00",
-    packageName: "5GB/tháng",
-    price: "50.000 VNĐ",
-    paymentMethod: "Chuyển khoản ngân hàng",
-  },
-  {
-    id: "2",
-    renewer: "Nguyễn Văn A",
-    phone: "0951454354",
-    renewedAt: "25/06/2021 19:00:00",
-    packageName: "5GB/tháng",
-    price: "50.000 VNĐ",
-    paymentMethod: "Chuyển khoản ngân hàng",
-  },
-  {
-    id: "3",
-    renewer: "Nguyễn Văn A",
-    phone: "0951454354",
-    renewedAt: "25/05/2021 19:00:00",
-    packageName: "5GB/tháng",
-    price: "50.000 VNĐ",
-    paymentMethod: "Ví MOMO",
-  },
-  {
-    id: "4",
-    renewer: "Nguyễn Văn A",
-    phone: "0951454354",
-    renewedAt: "25/04/2021 19:00:00",
-    packageName: "5GB/tháng",
-    price: "50.000 VNĐ",
-    paymentMethod: "Ví MOMO",
-  },
-  {
-    id: "5",
-    renewer: "Nguyễn Văn A",
-    phone: "0951454354",
-    renewedAt: "25/03/2021 19:00:00",
-    packageName: "5GB/tháng",
-    price: "50.000 VNĐ",
-    paymentMethod: "Thẻ quốc tế",
-  },
-  {
-    id: "6",
-    renewer: "Nguyễn Văn A",
-    phone: "0951454354",
-    renewedAt: "25/02/2021 19:00:00",
-    packageName: "10GB/tháng",
-    price: "100.000 VNĐ",
-    paymentMethod: "Thẻ quốc tế",
-  },
-  {
-    id: "7",
-    renewer: "Nguyễn Văn A",
-    phone: "0951454354",
-    renewedAt: "25/01/2021 19:00:00",
-    packageName: "10GB/tháng",
-    price: "100.000 VNĐ",
-    paymentMethod: "Ví MOMO",
-  },
-];
 
 const columns: TableProps<RenewalHistory>["columns"] = [
   {
@@ -131,44 +72,96 @@ const columns: TableProps<RenewalHistory>["columns"] = [
 ];
 
 function RenewalHistoryPage() {
+  const navigate = useNavigate();
+
+  const { user, isSystemUser } = useAuth();
+
   const [messageApi, contextHolder] = message.useMessage();
 
-  const [autoRenew, setAutoRenew] = useState(mockSubscription.autoRenew);
+  const [currentSubscription, setCurrentSubscription] =
+    useState<CurrentSubscription | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [subscriptionError, setSubscriptionError] = useState(false);
 
   const [searchInput, setSearchInput] = useState("");
-  const [searchKeyword, setSearchKeyword] = useState("");
+
   const [renewalDate, setRenewalDate] = useState<Dayjs | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
 
-  const filteredData = useMemo(() => {
-    const keyword = searchKeyword.trim().toLowerCase();
+  const organizationId = user?.organizationId;
 
-    return mockRenewalHistory.filter((item) => {
-      const matchesSearch =
-        !keyword ||
-        [
-          item.renewer,
-          item.phone,
-          item.renewedAt,
-          item.packageName,
-          item.price,
-          item.paymentMethod,
-        ].some((value) => value.toLowerCase().includes(keyword));
+  useEffect(() => {
+    if (user && isSystemUser) {
+      navigate(ROUTES.PROFILE, {
+        replace: true,
+      });
+    }
+  }, [user, isSystemUser, navigate]);
 
-      const matchesDate =
-        !renewalDate ||
-        dayjs(item.renewedAt.slice(0, 10), "DD/MM/YYYY").format(
-          "DD/MM/YYYY",
-        ) === renewalDate.format("DD/MM/YYYY");
+  useEffect(() => {
+    let active = true;
 
-      return matchesSearch && matchesDate;
-    });
-  }, [searchKeyword, renewalDate]);
+    setCurrentSubscription(null);
+    setSubscriptionError(false);
 
-  const handleSearch = (value: string) => {
-    setSearchKeyword(value);
-    setCurrentPage(1);
+    if (!organizationId || isSystemUser) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+
+    const fetchSubscription = async () => {
+      try {
+        const result =
+          await subscriptionApi.getCurrentSubscription(organizationId);
+
+        if (!active) return;
+
+        setCurrentSubscription(result);
+      } catch (error) {
+        if (!active) return;
+
+        console.error("Không thể tải thông tin gói cước:", error);
+
+        setSubscriptionError(true);
+
+        messageApi.error("Không thể tải thông tin gói cước.");
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void fetchSubscription();
+
+    return () => {
+      active = false;
+    };
+  }, [organizationId, isSystemUser, messageApi]);
+
+  const handleRenew = () => {
+    messageApi.info("Backend chưa hỗ trợ chức năng gia hạn ngay.");
   };
+
+  const handleUpgrade = () => {
+    messageApi.info("Chưa hỗ trợ nâng cấp gói cước dành cho End User.");
+  };
+
+  const handleSearch = () => {
+    messageApi.info("Backend chưa hỗ trợ dữ liệu lịch sử gia hạn.");
+  };
+
+  const handleBack = () => {
+    navigate(ROUTES.PROFILE, {
+      replace: true,
+    });
+  };
+
+  if (!user || isSystemUser) {
+    return null;
+  }
 
   return (
     <div className="renewal-history-page">
@@ -186,56 +179,95 @@ function RenewalHistoryPage() {
         <section className="renewal-package-card">
           <h2>Thông tin gói cước</h2>
 
-          <div className="renewal-package-description">
-            Gói cước trong tháng:
-          </div>
-
-          <div className="renewal-package-capacity">
-            <strong>{mockSubscription.capacity}</strong>
-            <span>{mockSubscription.cycle}</span>
-          </div>
-
-          <div className="renewal-package-details">
-            <div className="renewal-package-row">
-              <span>Thời gian gia hạn:</span>
-              <strong>{mockSubscription.expirationDate}</strong>
+          {loading ? (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                padding: 32,
+              }}>
+              <Spin />
             </div>
+          ) : subscriptionError ? (
+            <div>Không thể tải thông tin gói cước.</div>
+          ) : !currentSubscription ? (
+            <div>Chưa có gói cước hiện tại.</div>
+          ) : (
+            <>
+              <div className="renewal-package-description">
+                Gói cước trong tháng:
+              </div>
 
-            <div className="renewal-package-row">
-              <span>Gia hạn tự động:</span>
-              <Switch
-                size="small"
-                checked={autoRenew}
-                onChange={setAutoRenew}
-              />
-            </div>
+              <div className="renewal-package-capacity">
+                <strong>
+                  {currentSubscription.storageGB !== null
+                    ? `${currentSubscription.storageGB}GB`
+                    : "—"}
+                </strong>
 
-            <div className="renewal-package-row">
-              <span>Gia hạn ngay:</span>
-              <AppButton
-                width={80}
-                height={36}
-                className="renewal-package-button"
-                onClick={() =>
-                  messageApi.info("Chưa tích hợp chức năng gia hạn")
-                }>
-                Gia hạn
-              </AppButton>
-            </div>
+                <span>
+                  {currentSubscription.durationMonths === 1
+                    ? "/Tháng"
+                    : currentSubscription.durationMonths === 0
+                      ? "/Không thời hạn"
+                      : currentSubscription.durationMonths !== null
+                        ? `/${currentSubscription.durationMonths} tháng`
+                        : ""}
+                </span>
+              </div>
 
-            <div className="renewal-package-row">
-              <span>Nâng cấp gói cước:</span>
-              <AppButton
-                width={80}
-                height={36}
-                className="renewal-package-button"
-                onClick={() =>
-                  messageApi.info("Chưa tích hợp chức năng nâng cấp")
-                }>
-                Nâng cấp
-              </AppButton>
-            </div>
-          </div>
+              <div className="renewal-package-details">
+                <div className="renewal-package-row">
+                  <span>Thời gian gia hạn:</span>
+
+                  <strong>
+                    {new Date(
+                      currentSubscription.subscription.endDate,
+                    ).toLocaleDateString("vi-VN", {
+                      timeZone: "Asia/Ho_Chi_Minh",
+                      day: "2-digit",
+                      month: "2-digit",
+                      year: "numeric",
+                    })}
+                  </strong>
+                </div>
+
+                <div className="renewal-package-row">
+                  <span>Gia hạn tự động:</span>
+
+                  <Switch
+                    size="small"
+                    checked={currentSubscription.subscription.autoRenew}
+                    disabled
+                  />
+                </div>
+
+                <div className="renewal-package-row">
+                  <span>Gia hạn ngay:</span>
+
+                  <AppButton
+                    width={80}
+                    height={36}
+                    className="renewal-package-button"
+                    onClick={handleRenew}>
+                    Gia hạn
+                  </AppButton>
+                </div>
+
+                <div className="renewal-package-row">
+                  <span>Nâng cấp gói cước:</span>
+
+                  <AppButton
+                    width={80}
+                    height={36}
+                    className="renewal-package-button"
+                    onClick={handleUpgrade}>
+                    Nâng cấp
+                  </AppButton>
+                </div>
+              </div>
+            </>
+          )}
         </section>
 
         <section className="renewal-history-card">
@@ -244,22 +276,23 @@ function RenewalHistoryPage() {
           <div className="renewal-history-toolbar">
             <div className="renewal-history-date">
               <label>Thời gian gia hạn</label>
+
               <AppDatePicker
                 width={180}
                 placeholder="Chọn ngày"
                 value={renewalDate}
                 onChange={(date) => {
                   setRenewalDate(Array.isArray(date) ? null : date);
-                  setCurrentPage(1);
                 }}
               />
             </div>
 
             <div className="renewal-history-search">
               <label>Từ khóa</label>
+
               <AppSearch
                 width={301}
-                placeholder="Tên kênh/ URL/ Tần số"
+                placeholder="Nhập từ khóa"
                 value={searchInput}
                 onChange={setSearchInput}
                 onSearch={handleSearch}
@@ -267,21 +300,46 @@ function RenewalHistoryPage() {
             </div>
           </div>
 
+          <div
+            style={{
+              marginBottom: 16,
+              color: "#8c8c8c",
+              fontSize: 14,
+            }}>
+            Backend chưa hỗ trợ dữ liệu lịch sử gia hạn.
+          </div>
+
           <AppTable<RenewalHistory>
             className="renewal-history-table"
             rowKey="id"
             columns={columns}
-            dataSource={filteredData}
+            dataSource={[]}
             selectable={false}
             pagination={{
-              current: currentPage,
+              current: 1,
               pageSize: 10,
-              total: filteredData.length,
-              onChange: setCurrentPage,
+              total: 0,
             }}
           />
         </section>
       </main>
+
+      <AppActionPanel
+        actions={[
+          {
+            key: "back",
+            icon: <LogOut size={24} />,
+            tooltip: "Quay lại",
+            onClick: handleBack,
+          },
+        ]}
+        style={{
+          position: "fixed",
+          top: 172,
+          right: 0,
+          zIndex: 100,
+        }}
+      />
 
       <footer className="renewal-history-footer">
         Powered by AltaSoftware

@@ -334,3 +334,73 @@
     font-size: 14px;
   }
 }
+
+/* Broadcast approval and rejection */
+.ant-modal.app-modal.app-confirm-modal.broadcast-action-confirm .ant-modal-container,
+.ant-modal.app-modal.app-confirm-modal.broadcast-reject-confirm .ant-modal-container {
+  height: auto;
+  min-height: 0;
+}
+
+.ant-modal.app-modal.app-confirm-modal.broadcast-action-confirm .ant-modal-body {
+  height: auto;
+  padding: 54px 24px 0;
+}
+
+.ant-modal.app-modal.app-confirm-modal.broadcast-reject-confirm .ant-modal-body {
+  padding-top: 54px;
+}
+
+.broadcast-action-confirm .app-confirm-modal__title {
+  font-size: 26px;
+  line-height: 35px;
+}
+
+.broadcast-action-confirm .app-confirm-modal__description {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.ant-modal.app-modal.app-confirm-modal.broadcast-action-confirm .ant-modal-footer,
+.ant-modal.app-modal.app-confirm-modal.broadcast-reject-confirm .ant-modal-footer {
+  position: static;
+  padding: 18px 24px 48px;
+}
+
+.ant-modal.app-modal.app-confirm-modal.broadcast-reject-confirm .ant-modal-footer {
+  padding: 13px 24px 16px;
+}
+
+.broadcast-reject-confirm .media-reject-modal__message {
+  margin-bottom: 22px;
+}
+
+.broadcast-reject-confirm .media-reject-modal__field {
+  gap: 12px;
+}
+
+.broadcast-reject-confirm .app-confirm-modal__confirm:disabled {
+  opacity: 0.55;
+}
+
+@media (max-width: 540px) {
+  .ant-modal.app-modal.app-confirm-modal.broadcast-action-confirm .ant-modal-body {
+    padding: 42px 16px 0;
+  }
+
+  .broadcast-action-confirm .app-confirm-modal__title {
+    font-size: 22px;
+    line-height: 30px;
+  }
+
+  .ant-modal.app-modal.app-confirm-modal.broadcast-action-confirm .ant-modal-footer {
+    padding-bottom: 32px;
+  }
+
+  .broadcast-action-confirm .app-confirm-modal__actions .ant-btn,
+  .broadcast-reject-confirm .app-confirm-modal__actions .ant-btn {
+    min-width: 0;
+    max-width: 40vw;
+    padding-inline: 12px;
+  }
+}

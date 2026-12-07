@@ -27,13 +27,23 @@ function AccountLayout() {
         break;
 
       case "/account/two-factor":
+      case "/account/login-activity":
         navigate("/account", {
           state: { activeTab: "security" },
         });
         break;
 
-      default:
+      case "/account/login-activity/current":
+        navigate("/account/login-activity");
+        break;
+
+      case "/account/two-factor/authenticator":
+      case "/account/two-factor/recovery-codes":
         navigate("/account/two-factor");
+        break;
+
+      default:
+        navigate("/account");
         break;
     }
   };

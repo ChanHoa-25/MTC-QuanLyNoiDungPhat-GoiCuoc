@@ -1,8 +1,8 @@
 export interface UserLog {
-  id: number;
-  actor: string;
+  id: string;
+  actor: string | null;
   actionTime: string;
   functionName: string;
-  oldContent: string;
-  newContent: string;
+  oldContent: string | null;
+  newContent: string | null;
 }

@@ -236,6 +236,22 @@
 .org-table-wrapper .ant-table-cell:last-child {
   white-space: nowrap;
 }
+/* Cố định vị trí 5 icon thao tác của tổ chức */
+.org-table-actions-fixed {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  width: 100%;
+  gap: 4px;
+}
+
+.org-table-action-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 32px;
+}
 
 @media (max-width: 1400px) {
   .org-filter .app-filter__fields {

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Form } from "antd";
 import { CircleAlert } from "lucide-react";
 
@@ -18,7 +18,8 @@ interface CategoryModalProps {
   mode: CategoryModalMode;
   category: Category | null;
   categories: Category[];
-  onSave: (values: CategoryFormValues) => void;
+  saving?: boolean;
+  onSave: (values: CategoryFormValues) => Promise<void> | void;
   onCancel: () => void;
 }
 
@@ -33,11 +34,13 @@ function CategoryModal({
   mode,
   category,
   categories,
+  saving = false,
   onSave,
   onCancel,
 }: CategoryModalProps) {
   const [form] = Form.useForm<CategoryFormValues>();
   const codeValue = Form.useWatch("code", form);
+  const submittingRef = useRef(false);
 
   const isViewMode = mode === "view";
 
@@ -67,7 +70,17 @@ function CategoryModal({
     }
   }, [open, category, form]);
 
+  const handleCancel = () => {
+    if (saving || submittingRef.current) return;
+
+    onCancel();
+  };
+
   const handleSave = async () => {
+    if (saving || submittingRef.current || isViewMode) return;
+
+    submittingRef.current = true;
+
     try {
       const values = await form.validateFields();
 
@@ -87,12 +100,15 @@ function CategoryModal({
             errors: ["Mã lĩnh vực đã tồn tại trên hệ thống"],
           },
         ]);
+
         return;
       }
 
-      onSave({ code, name });
+      await onSave({ code, name });
     } catch {
       return;
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -101,7 +117,10 @@ function CategoryModal({
       open={open}
       title={null}
       width={700}
-      onCancel={onCancel}
+      onCancel={handleCancel}
+      closable={!saving}
+      maskClosable={!saving}
+      keyboard={!saving}
       className="category-modal"
       footer={
         <div className="category-modal__footer">
@@ -110,7 +129,7 @@ function CategoryModal({
               variant="outline"
               width={158}
               height={44}
-              onClick={onCancel}>
+              onClick={handleCancel}>
               Đóng
             </AppButton>
           ) : (
@@ -119,7 +138,8 @@ function CategoryModal({
                 variant="outline"
                 width={158}
                 height={44}
-                onClick={onCancel}>
+                disabled={saving}
+                onClick={handleCancel}>
                 Hủy
               </AppButton>
 
@@ -127,6 +147,8 @@ function CategoryModal({
                 variant="primary"
                 width={158}
                 height={44}
+                loading={saving}
+                disabled={saving}
                 onClick={handleSave}>
                 Lưu
               </AppButton>
@@ -184,11 +206,11 @@ function CategoryModal({
               </div>
             ) : undefined
           }
-          validateStatus={isDuplicateCode ? "warning" : undefined}>
+          validateStatus={isDuplicateCode ? "error" : undefined}>
           <AppInput
             width="100%"
             placeholder="Nhập mã lĩnh vực"
-            readOnly={isViewMode}
+            readOnly={isViewMode || saving}
           />
         </Form.Item>
 
@@ -212,8 +234,8 @@ function CategoryModal({
           }>
           <AppInput
             width="100%"
-            placeholder="Nhập nhóm chức năng"
-            readOnly={isViewMode}
+            placeholder="Nhập tên lĩnh vực"
+            readOnly={isViewMode || saving}
           />
         </Form.Item>
       </AppForm>

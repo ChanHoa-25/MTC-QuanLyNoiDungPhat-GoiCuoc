@@ -16,12 +16,14 @@ export function getBroadcastBreadcrumbs(
   const basePath = ROUTES.BROADCASTS;
 
   const isBroadcastList = pathname === basePath;
+  const isBroadcastCreate = pathname === `${basePath}/create` || pathname === `${basePath}/create/`;
 
-  const isBroadcastDetail = new RegExp(`^${basePath}/[^/]+$`).test(pathname);
+  const isBroadcastDetail = !isBroadcastCreate && new RegExp(`^${basePath}/[^/]+$`).test(pathname);
 
-  const isBroadcastApprove = new RegExp(`^${basePath}/[^/]+/approve$`).test(pathname);
+  const isBroadcastEdit = new RegExp(`^${basePath}/[^/]+/edit/?$`).test(pathname);
 
-  if (!isBroadcastList && !isBroadcastDetail && !isBroadcastApprove) {
+
+  if (!isBroadcastList && !isBroadcastCreate && !isBroadcastDetail && !isBroadcastEdit) {
     return null;
   }
 
@@ -45,24 +47,18 @@ export function getBroadcastBreadcrumbs(
     ];
   }
 
-  if (isBroadcastApprove) {
-    return [
-      root,
-      {
-        label: isChildFacility ? "Bản tin cơ sở con" : "Bản tin của cơ sở",
-        path: listPath,
-      },
-    ];
-  }
-
   return [
     root,
     {
-      label: "Danh sách bản tin",
+      label: isChildFacility ? "Bản tin cơ sở con" : "Danh sách bản tin",
       path: listPath,
     },
     {
-      label: "Chi tiết bản tin",
+      label: isBroadcastCreate
+        ? "Thêm bản tin"
+        : isBroadcastEdit
+          ? "Chỉnh sửa bản tin"
+          : "Chi tiết bản tin",
     },
   ];
 }

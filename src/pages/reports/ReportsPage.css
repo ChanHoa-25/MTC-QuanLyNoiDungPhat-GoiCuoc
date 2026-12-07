@@ -1,7 +1,6 @@
 .reports-page {
   display: flex;
   flex-direction: column;
-  gap: 20px;
 
   width: 100%;
   height: 100%;
@@ -13,15 +12,11 @@
   overflow: hidden;
 }
 
-.reports-page > .app-tabs {
-  flex-shrink: 0;
-  max-width: 100%;
-}
-
 .reports-page__content {
   flex: 1;
   min-width: 0;
   min-height: 0;
   max-width: 100%;
+
   overflow: hidden;
 }

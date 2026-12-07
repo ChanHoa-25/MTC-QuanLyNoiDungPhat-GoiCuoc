@@ -36,21 +36,6 @@
   line-height: 26px;
 }
 
-.category-modal__form
-  .ant-form-item-label
-  > label.ant-form-item-required::before {
-  display: none !important;
-}
-
-.category-modal__form
-  .ant-form-item-label
-  > label.ant-form-item-required::after {
-  display: inline-block;
-  margin-left: 2px;
-  color: #ff4d4f;
-  content: "*";
-}
-
 .category-modal__form .app-input {
   height: 56px;
   padding: 0 14px;

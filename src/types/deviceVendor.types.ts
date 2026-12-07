@@ -1,6 +1,6 @@
 export interface DeviceVendor {
   id: string;
-  organizationId: string;
+  organizationId: string | null;
   vendorCode: string;
   vendorName: string;
   contactEmail: string | null;

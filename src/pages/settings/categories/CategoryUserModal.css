@@ -4,6 +4,7 @@
   min-height: 820px;
   padding: 40px;
   border-radius: 16px;
+  box-sizing: border-box;
 }
 
 .category-user-modal .ant-modal-body {
@@ -42,21 +43,6 @@
   line-height: 22px;
 }
 
-.category-user-modal__form
-  .ant-form-item-label
-  > label.ant-form-item-required::before {
-  display: none !important;
-}
-
-.category-user-modal__form
-  .ant-form-item-label
-  > label.ant-form-item-required::after {
-  display: inline-block;
-  margin-left: 2px;
-  color: #ff4d4f;
-  content: "*";
-}
-
 .category-user-modal__form .app-input {
   height: 44px;
   border: 1px solid #c2c2c2;
@@ -71,6 +57,7 @@
   margin: 0;
   color: #888888;
   font-size: 12px;
+  line-height: 18px;
 }
 
 .category-user-modal__note span {
@@ -88,6 +75,12 @@
   align-items: center;
   justify-content: center;
   gap: 40px;
+}
+
+@media (max-height: 900px) {
+  .category-user-modal .ant-modal-content {
+    min-height: min(820px, calc(100dvh - 48px));
+  }
 }
 
 @media (max-width: 576px) {
