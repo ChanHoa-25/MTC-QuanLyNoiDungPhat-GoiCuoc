@@ -351,7 +351,11 @@ function SourcePlaylistsPage() {
     setAvailableSources([]);
     setEditingPlaylist(null);
     setFormMode("create");
-  }, [accountScope, deleting, loading, deleteModalOpen]);
+    navigate("/sources/playlists", {
+      replace: true,
+      state: { sourcePlaylistForm: "create" },
+    });
+  }, [accountScope, deleting, loading, deleteModalOpen, navigate]);
   const handleEdit = async (playlist: SourcePlaylistItem) => {
     if (
       savingRef.current ||
@@ -434,6 +438,10 @@ function SourcePlaylistsPage() {
       setPreviewMediaId(null);
       setEditingPlaylist(latestPlaylist);
       setFormMode("edit");
+      navigate("/sources/playlists", {
+        replace: true,
+        state: { sourcePlaylistForm: "edit" },
+      });
     } catch (error) {
       if (requestId !== detailRequestRef.current) {
         return;
@@ -457,6 +465,7 @@ function SourcePlaylistsPage() {
 
     setFormMode(null);
     setEditingPlaylist(null);
+    navigate("/sources/playlists", { replace: true, state: null });
 
     setSourcePickerOpen(false);
     setPickerConfirm(null);

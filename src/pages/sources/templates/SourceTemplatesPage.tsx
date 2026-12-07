@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Key } from "react";
 import { message } from "antd";
+import dayjs from "dayjs";
 import { Plus, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
@@ -130,6 +131,11 @@ function SourceTemplatesPage({
           (item) =>
             item.organizationId === organizationId &&
             allowedFacilitySet.has(item.facilityId),
+        )
+        // Giữ bản mẫu vừa tạo ở đầu danh sách, không phụ thuộc thứ tự API.
+        .sort(
+          (a, b) =>
+            dayjs(b.createdAt).valueOf() - dayjs(a.createdAt).valueOf(),
         )
         .map(mapTemplateResponseToSourceTemplate);
 

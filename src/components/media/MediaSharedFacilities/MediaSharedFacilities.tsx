@@ -16,7 +16,7 @@ export interface SharedFacility {
   id: string;
   facilityName: string;
   sharedAt: string | null;
-  status: "Đã tiếp nhận" | "Chưa tiếp nhận";
+  status?: "Đã tiếp nhận" | "Chưa tiếp nhận";
 }
 
 interface MediaSharedFacilitiesProps {
@@ -47,19 +47,22 @@ const columns: ColumnsType<SharedFacility> = [
     title: "Trạng thái tiếp nhận",
     dataIndex: "status",
     key: "status",
-    render: (value: SharedFacility["status"]) => (
-      <AppStatusTag
-        type="status"
-        variant={value === "Đã tiếp nhận" ? "green" : "blue"}
-        label={value}
-      />
-    ),
+    render: (value: SharedFacility["status"]) =>
+      value ? (
+        <AppStatusTag
+          type="status"
+          variant={value === "Đã tiếp nhận" ? "green" : "blue"}
+          label={value}
+        />
+      ) : (
+        "-"
+      ),
   },
 ];
 
 function MediaSharedFacilities({ mediaId, data }: MediaSharedFacilitiesProps) {
   // Chỉ dùng demo khi không truyền data; data=[] phải hiển thị danh sách rỗng.
-  const facilities = data ?? [];
+  const facilities = useMemo(() => data ?? [], [data]);
 
   const [dates, setDates] = useState<[Dayjs | null, Dayjs | null]>([
     null,

@@ -79,7 +79,7 @@ function MediaBroadcastList({
   onView,
 }: MediaBroadcastListProps) {
   // Không có data: giữ demo cũ của Facility. data=[]: hiển thị danh sách rỗng.
-  const broadcasts = data ?? [];
+  const broadcasts = useMemo(() => data ?? [], [data]);
 
   const [type, setType] = useState("all");
   const [approval, setApproval] = useState("all");

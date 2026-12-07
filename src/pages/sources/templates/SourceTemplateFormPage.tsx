@@ -14,7 +14,6 @@ import { useActionPanel } from "../../../contexts/ActionPanelContext";
 import { authApi } from "../../../api/authApi";
 import { templateApi } from "../../../api/templateApi";
 import { mediaApi } from "../../../api/mediaApi";
-import { broadcastApi } from "../../../api/broadcastApi";
 import type { TemplateUsedNewsItem } from "../../../components/templates/TemplateUsedNews/TemplateUsedNews";
 import { mapTemplateResponseToStoredSourceTemplate } from "./utils/templateMapper";
 
@@ -252,7 +251,7 @@ function SourceTemplateFormPage({ mode }: SourceTemplateFormPageProps) {
       );
 
       if (isCreate) {
-        const created = await templateApi.create(requestPayload);
+        await templateApi.create(requestPayload);
 
         message.success("Thêm bản mẫu thành công");
 
@@ -293,52 +292,12 @@ function SourceTemplateFormPage({ mode }: SourceTemplateFormPageProps) {
     }
   };
 
+  // Backend chưa trả quan hệ Template -> Broadcast. Không suy đoán theo tên hay
+  // mô tả vì có thể hiển thị nhầm và khiến thao tác xóa tác động bản tin khác.
   const handleLoadNews = useCallback(
-    async (id: string): Promise<TemplateUsedNewsItem[]> => {
-      try {
-        const res = await broadcastApi.getList({
-          pageIndex: 1,
-          pageSize: 100,
-        });
-        if (!res?.items) return [];
-        return res.items
-          .filter(
-            (b) =>
-              b.description?.includes(id) ||
-              (template && b.broadcastName?.includes(template.name)),
-          )
-          .map((b) => ({
-            id: b.id,
-            templateId: id,
-            code: b.broadcastCode || b.id.substring(0, 8),
-            title: b.broadcastName,
-            newsType: b.isPriority ? "urgent" : "normal",
-            approvalStatus: b.status,
-            broadcastStatus: b.status,
-            repeatType: "none",
-            startDate: b.createdAt ? b.createdAt.substring(0, 10) : null,
-            endDate: null,
-            broadcastTime: "-",
-            facilityName: b.facilityName || "-",
-            createdBy: "Hệ thống",
-          }));
-      } catch (err) {
-        console.warn("Lỗi khi tải bản tin sử dụng bản mẫu:", err);
-        return [];
-      }
-    },
-    [template],
+    async (_id: string): Promise<TemplateUsedNewsItem[]> => [],
+    [],
   );
-
-  const handleDeleteNews = useCallback(async (_tid: string, ids: string[]) => {
-    try {
-      await Promise.all(ids.map((id) => broadcastApi.delete(id)));
-      message.success(`Đã xóa ${ids.length} bản tin thành công`);
-    } catch (err: any) {
-      console.error("Lỗi xóa bản tin:", err);
-      message.error(`Không thể xóa bản tin: ${err?.message || "Lỗi máy chủ"}`);
-    }
-  }, []);
 
   useEffect(() => {
     if (isCreate || !template || isInUse || (isView && activeTab === "news")) {
@@ -455,7 +414,7 @@ function SourceTemplateFormPage({ mode }: SourceTemplateFormPageProps) {
         <TemplateUsedNews
           templateId={template.id}
           loadNews={handleLoadNews}
-          deleteNews={handleDeleteNews}
+          emptyNote="Backend hiện chưa trả quan hệ giữa bản mẫu và bản tin, nên danh sách sử dụng chưa thể xác định chính xác."
           filterOptions={filterOptions}
         />
       )}
