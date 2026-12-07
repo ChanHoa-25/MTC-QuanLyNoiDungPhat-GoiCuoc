@@ -159,7 +159,8 @@ const systemBreadcrumbs: Record<string, BreadcrumbConfig> = {
 };
 
 function AppBreadcrumb() {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   const [searchParams] = useSearchParams();
 
   const { isSystemUser } = useAuth();
@@ -182,12 +183,13 @@ function AppBreadcrumb() {
       getPackageBreadcrumbs(pathname, searchParams) ??
       getOrganizationBreadcrumbs(pathname, searchParams) ??
       getNotificationBreadcrumbs(pathname) ??
-      getSystemReportBreadcrumbs(pathname))
+      getSystemReportBreadcrumbs(pathname) ??
+      getSourceBreadcrumbs(pathname, location.state))
     : (getDeviceBreadcrumbs(pathname) ??
       getSettingsBreadcrumbs(pathname) ??
       getDashboardBreadcrumbs(pathname) ??
       getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
-      getSourceBreadcrumbs(pathname) ??
+      getSourceBreadcrumbs(pathname, location.state) ??
       getBroadcastBreadcrumbs(pathname, searchParams));
 
   const isFacilityTemplateRoute =

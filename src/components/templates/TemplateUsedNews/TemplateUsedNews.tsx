@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Key } from "react";
 import type { TableColumnsType } from "antd";
-import { Form, message } from "antd";
+import { Alert, Form, message } from "antd";
 import { Info, ListX, SquarePen, Trash2 } from "lucide-react";
 import dayjs from "dayjs";
 
@@ -46,7 +46,8 @@ interface TemplateUsedNewsProps {
   loadNews: (
     templateId: string,
   ) => TemplateUsedNewsItem[] | Promise<TemplateUsedNewsItem[]>;
-  deleteNews: (templateId: string, ids: string[]) => void | Promise<void>;
+  deleteNews?: (templateId: string, ids: string[]) => void | Promise<void>;
+  emptyNote?: string;
   filterOptions: TemplateUsedNewsFilterOptions;
   onViewNews?: (item: TemplateUsedNewsItem) => void;
   onEditNews?: (item: TemplateUsedNewsItem) => void;
@@ -85,6 +86,7 @@ function TemplateUsedNews({
   templateId,
   loadNews,
   deleteNews,
+  emptyNote,
   filterOptions,
   onViewNews,
   onEditNews,
@@ -158,14 +160,16 @@ function TemplateUsedNews({
   ]);
 
   const handleDelete = useCallback(() => {
+    if (!deleteNews) return;
     if (selectedRowKeys.length === 0) {
       message.warning("Vui lòng chọn bản tin cần xóa");
       return;
     }
     setDeleteModalOpen(true);
-  }, [selectedRowKeys.length]);
+  }, [deleteNews, selectedRowKeys.length]);
 
   const handleConfirmDelete = async () => {
+    if (!deleteNews) return;
     const ids = selectedRowKeys.map(String);
     const selectedIds = new Set(ids);
     try {
@@ -184,26 +188,28 @@ function TemplateUsedNews({
   const handleClearSelection = useCallback(() => setSelectedRowKeys([]), []);
 
   useEffect(() => {
-    const actions: AppActionPanelItem[] = [
-      {
-        key: "delete-template-used-news",
-        icon: <Trash2 />,
-        tooltip: "Xóa bản tin đã chọn",
-        danger: true,
-        disabled: selectedRowKeys.length === 0,
-        onClick: handleDelete,
-      },
-      {
-        key: "clear-template-news-selection",
-        icon: <ListX />,
-        tooltip: "Bỏ chọn bản tin",
-        disabled: selectedRowKeys.length === 0,
-        onClick: handleClearSelection,
-      },
-    ];
+    const actions: AppActionPanelItem[] = deleteNews
+      ? [
+          {
+            key: "delete-template-used-news",
+            icon: <Trash2 />,
+            tooltip: "Xóa bản tin đã chọn",
+            danger: true,
+            disabled: selectedRowKeys.length === 0,
+            onClick: handleDelete,
+          },
+          {
+            key: "clear-template-news-selection",
+            icon: <ListX />,
+            tooltip: "Bỏ chọn bản tin",
+            disabled: selectedRowKeys.length === 0,
+            onClick: handleClearSelection,
+          },
+        ]
+      : [];
     setActions(actions);
     return () => setActions([]);
-  }, [setActions, selectedRowKeys.length, handleDelete, handleClearSelection]);
+  }, [setActions, selectedRowKeys.length, handleDelete, handleClearSelection, deleteNews]);
 
   const columns: TableColumnsType<TemplateUsedNewsItem> = [
     {
@@ -349,6 +355,7 @@ function TemplateUsedNews({
         <h2 className="template-used-news__title">
           Danh sách bản tin sử dụng bản mẫu
         </h2>
+        {emptyNote && <Alert type="info" showIcon message={emptyNote} />}
         <AppFilter
           className="template-used-news__filters"
           showActions={false}
@@ -420,17 +427,17 @@ function TemplateUsedNews({
           rowKey="id"
           columns={columns}
           dataSource={filteredNews}
-          selectable
+          selectable={Boolean(deleteNews)}
           selectedLabel="bản tin"
-          rowSelection={{
+          rowSelection={deleteNews ? {
             selectedRowKeys,
             onChange: (keys) => setSelectedRowKeys([...keys]),
-          }}
+          } : undefined}
           pagination={{ pageSize: 10 }}
           scroll={{ x: 1450 }}
         />
       </section>
-      <AppConfirmModal
+      {deleteNews && <AppConfirmModal
         open={deleteModalOpen}
         type="delete"
         title="Xóa bản tin đã chọn?"
@@ -439,7 +446,7 @@ function TemplateUsedNews({
         cancelText="Hủy"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteModalOpen(false)}
-      />
+      />}
     </>
   );
 }

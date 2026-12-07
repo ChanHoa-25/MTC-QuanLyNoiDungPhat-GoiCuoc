@@ -32,6 +32,7 @@ export interface SourceUsedNewsItem {
   broadcastTime: string;
   facilityName: string;
   createdBy: string;
+  canDelete?: boolean;
 }
 
 /** Thao tác hàng loạt trên danh sách bản tin sử dụng (kích hoạt từ ActionPanel). */

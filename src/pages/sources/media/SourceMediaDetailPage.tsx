@@ -4,7 +4,6 @@ import { Undo2, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import AppConfirmModal from "../../../components/common/AppConfirmModal";
-import AppIconButton from "../../../components/common/AppIconButton";
 import AppTabs from "../../../components/common/AppTabs";
 import type { AppTabItem } from "../../../components/common/AppTabs";
 import MediaOverview from "../../../components/media/MediaOverview/MediaOverview";
@@ -17,7 +16,6 @@ import { ROUTES } from "../../../constants/route.constants";
 import { useActionPanel } from "../../../contexts/ActionPanelContext";
 import mediaApi from "../../../api/mediaApi";
 import mediaCategoryApi from "../../../api/mediaCategoryApi";
-import { broadcastApi } from "../../../api/broadcastApi";
 import { mapMediaApiItemToSourceMediaItem } from "./utils/mediaMapper";
 import type { SourceMediaItem } from "./types/sourceMedia.types";
 import "./SourceMediaDetailPage.css";
@@ -28,7 +26,6 @@ const TABS: AppTabItem[] = [
 ];
 // TODO: Kết nối API khi Backend hỗ trợ
 const EMPTY_BROADCASTS: BroadcastItem[] = [];
-const EMPTY_SHARED_FACILITIES: SharedFacility[] = [];
 
 const approvalLabels: Record<string, string> = {
   pending: "Chờ duyệt",
@@ -121,6 +118,17 @@ function SourceMediaDetailPage() {
     };
   }, [media]);
 
+  const sharedFacilities = useMemo<SharedFacility[]>(
+    () =>
+      (media?.sharedFacilityNames ?? []).map((facilityName, index) => ({
+        id: `${media?.id ?? "media"}-shared-${index}`,
+        facilityName,
+        // MediaResponse hiện chỉ có tên cơ sở, chưa có thời điểm chia sẻ hay trạng thái tiếp nhận.
+        sharedAt: null,
+      })),
+    [media?.id, media?.sharedFacilityNames],
+  );
+
   const openDeleteMedia = useCallback(() => setDeleteMediaOpen(true), []);
   useEffect(() => {
     if (!media) {
@@ -212,7 +220,7 @@ function SourceMediaDetailPage() {
           <MediaSharedFacilities
             key={`facilities-${media.id}`}
             mediaId={media.id}
-            data={EMPTY_SHARED_FACILITIES}
+            data={sharedFacilities}
           />
         )}
       </section>

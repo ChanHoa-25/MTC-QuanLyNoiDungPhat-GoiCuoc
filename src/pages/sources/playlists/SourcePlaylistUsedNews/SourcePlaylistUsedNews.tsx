@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Key } from "react";
 import type { TableColumnsType } from "antd";
 import { Form, message } from "antd";
+import dayjs from "dayjs";
 import { Info, ListX, Trash2 } from "lucide-react";
 
 import AppFilter, {
@@ -20,6 +21,11 @@ import PlaylistUsedNews from "../../../../components/playlists/PlaylistUsedNews/
 import { useActionPanel } from "../../../../contexts/ActionPanelContext";
 import type { AppActionPanelItem } from "../../../../components/common/AppActionPanel";
 import { broadcastApi } from "../../../../api/broadcastApi";
+import {
+  mapBroadcastTypeToUi,
+  mapRepeatTypeToUi,
+  mapStatusToUi,
+} from "../../../../types/broadcast.types";
 import type { SourceUsedNewsItem } from "../../types/sourceUsedNews.types";
 
 interface SourcePlaylistUsedNewsProps {
@@ -124,38 +130,73 @@ function SourcePlaylistUsedNews({ playlistId }: SourcePlaylistUsedNewsProps) {
   const fetchUsedNews = useCallback(async () => {
     if (!playlistId) return;
     try {
-      const res = await broadcastApi.getList({ pageIndex: 1, pageSize: 100 });
-      if (res?.items) {
-        const mapped: LinkedNews[] = res.items
-          .filter(
-            (b) =>
-              b.description?.includes(playlistId) ||
-              (b as any).playlistId === playlistId,
-          )
-          .map((b) => ({
+      const firstPage = await broadcastApi.getList({
+        pageIndex: 1,
+        pageSize: 100,
+      });
+      const pages = [firstPage];
+      for (let pageIndex = 2; pageIndex <= firstPage.totalPages; pageIndex += 1) {
+        pages.push(await broadcastApi.getList({ pageIndex, pageSize: 100 }));
+      }
+
+      const candidates = pages
+        .flatMap((page) => page.items)
+        .filter((broadcast) => broadcast.contentType === "Playlist");
+      const details: Awaited<ReturnType<typeof broadcastApi.getById>>[] = [];
+      for (let offset = 0; offset < candidates.length; offset += 8) {
+        const batch = candidates.slice(offset, offset + 8);
+        details.push(
+          ...(await Promise.all(
+            batch.map((broadcast) => broadcastApi.getById(broadcast.id)),
+          )),
+        );
+      }
+      const mapped: LinkedNews[] = details
+        .filter((broadcast) => broadcast.playlistId === playlistId)
+        .map((b) => {
+          const status = mapStatusToUi(b.status);
+          const schedule = b.schedules
+            .slice()
+            .sort((left, right) => left.startDate.localeCompare(right.startDate))[0];
+          const startDate = schedule?.startDate
+            ? dayjs(schedule.startDate).format("DD/MM/YYYY")
+            : "";
+          const endDate = schedule?.endDate
+            ? dayjs(schedule.endDate).format("DD/MM/YYYY")
+            : "";
+          const broadcastTime = (schedule?.timeSlots ?? [])
+            .map((slot) => `${slot.startTime.slice(0, 5)} - ${slot.endTime.slice(0, 5)}`)
+            .join(", ");
+
+          return {
             id: b.id,
             playlistId,
             code: b.broadcastCode || b.id.substring(0, 8),
             title: b.broadcastName,
-            type: b.isPriority ? "urgent" : "normal",
-            approvalStatus:
-              (b.status || "").toLowerCase().includes("duyệt") ||
-              b.status === "Approved"
-                ? "approved"
-                : b.status === "Rejected"
-                  ? "rejected"
-                  : "pending",
-            playStatus: "playing",
-            repeatType: "none",
-            broadcastDate: b.createdAt ? b.createdAt.substring(0, 10) : "-",
-            broadcastTime: "-",
+            type:
+              mapBroadcastTypeToUi(b.broadcastType, b.priority) === "priority"
+                ? "urgent"
+                : "normal",
+            approvalStatus: status.approvalStatus,
+            playStatus:
+              status.broadcastStatus === "finished"
+                ? "ended"
+                : status.broadcastStatus === "playing" ||
+                    status.broadcastStatus === "paused" ||
+                    status.broadcastStatus === "cancelled"
+                  ? status.broadcastStatus
+                  : "waiting",
+            repeatType: mapRepeatTypeToUi(schedule?.repeatType),
+            broadcastDate: startDate
+              ? `${startDate}${endDate ? ` - ${endDate}` : ""}`
+              : "-",
+            broadcastTime: broadcastTime || "-",
             facilityName: b.facilityName || "-",
-            createdBy: "Hệ thống",
-          }));
-        setNews(mapped);
-      } else {
-        setNews([]);
-      }
+            createdBy: "-",
+            canDelete: b.canDelete,
+          };
+        });
+      setNews(mapped);
     } catch (err) {
       console.warn("Lỗi khi tải bản tin sử dụng playlist:", err);
       setNews([]);
@@ -238,13 +279,25 @@ function SourcePlaylistUsedNews({ playlistId }: SourcePlaylistUsedNewsProps) {
       return;
     }
 
+    const selectedIds = new Set(selectedRowKeys.map(String));
+    if (news.some((item) => selectedIds.has(item.id) && item.canDelete !== true)) {
+      message.warning("Một số bản tin đã chọn hiện không được phép xóa.");
+      return;
+    }
+
     setDeleteModalOpen(true);
-  }, [selectedRowKeys.length]);
+  }, [selectedRowKeys, news]);
 
   const handleConfirmDelete = async () => {
     const selectedIds = selectedRowKeys.map(String);
     try {
-      await Promise.all(selectedIds.map((id) => broadcastApi.delete(id)));
+      const deletableIds = selectedIds.filter((id) =>
+        news.some((item) => item.id === id && item.canDelete === true),
+      );
+      if (deletableIds.length !== selectedIds.length) {
+        throw new Error("Quyền xóa bản tin đã thay đổi. Vui lòng tải lại.");
+      }
+      await Promise.all(deletableIds.map((id) => broadcastApi.delete(id)));
       message.success(`Đã xóa ${selectedIds.length} bản tin thành công`);
       fetchUsedNews();
     } catch (err: any) {

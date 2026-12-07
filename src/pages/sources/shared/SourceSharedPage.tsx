@@ -73,7 +73,12 @@ function SourceSharedPage() {
         throw new Error("Dữ liệu nguồn tin được chia sẻ không hợp lệ.");
       }
 
-      const mapped = items.map(mapMediaApiToSharedItem);
+      const mapped = [...items]
+        // Hiển thị lượt chia sẻ mới nhất trước.
+        .sort(
+          (a, b) => dayjs(b.sharedAt).valueOf() - dayjs(a.sharedAt).valueOf(),
+        )
+        .map(mapMediaApiToSharedItem);
 
       const categories = [
         ...new Set(
