@@ -162,6 +162,7 @@ function FacilityFormModal({
             width="100%"
             placeholder="Chọn trạng thái hoạt động"
             options={facilityStatusOptions}
+            disabled={loading || !isEdit}
           />
         </Form.Item>
 

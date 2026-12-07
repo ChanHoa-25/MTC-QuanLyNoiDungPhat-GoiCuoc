@@ -33,6 +33,7 @@ import PlaylistPreviewModal from "../../../components/playlists/PlaylistPreviewM
 
 import { playlistApi } from "../../../api/playlistApi";
 import { mediaApi } from "../../../api/mediaApi";
+import { mediaCategoryApi } from "../../../api/mediaCategoryApi";
 
 import {
   mapPlaylistResponseToFacilityPlaylist,
@@ -56,24 +57,6 @@ interface FacilityPlaylistsProps {
 }
 
 type FormMode = "create" | "edit";
-
-const categoryOptions = [
-  { label: "Tất cả", value: "all" },
-  {
-    label: "Thể dục dưỡng sinh",
-    value: "Thể dục dưỡng sinh",
-  },
-  { label: "Tin tức", value: "Tin tức" },
-  {
-    label: "Văn nghệ giải trí",
-    value: "Văn nghệ giải trí",
-  },
-  { label: "Giáo dục", value: "Giáo dục" },
-];
-
-const formCategoryOptions = categoryOptions.filter(
-  (option) => option.value !== "all",
-);
 
 const newsTypeOptions = [
   { label: "Tất cả", value: "all" },
@@ -121,6 +104,9 @@ function FacilityPlaylists({
   const navigate = useNavigate();
 
   const [playlists, setPlaylists] = useState<FacilityPlaylist[]>([]);
+  const [categoryOptions, setCategoryOptions] = useState<
+    { label: string; value: string }[]
+  >([{ label: "Tất cả", value: "all" }]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -187,10 +173,20 @@ function FacilityPlaylists({
     setLoading(true);
 
     try {
-      const response = await playlistApi.getAll({
-        organizationId: facility.organizationId,
-        facilityId: facility.id,
-      });
+      const [response, mediaItems, mediaCategories] = await Promise.all([
+        playlistApi.getAll({
+          organizationId: facility.organizationId,
+          facilityId: facility.id,
+        }),
+        mediaApi.getAll().catch((error) => {
+          console.warn("Không tải được media để xác định lĩnh vực playlist:", error);
+          return [];
+        }),
+        mediaCategoryApi.getAll().catch((error) => {
+          console.warn("Không tải được danh mục lĩnh vực media:", error);
+          return [];
+        }),
+      ]);
 
       if (
         requestId !== fetchRequestRef.current ||
@@ -203,6 +199,37 @@ function FacilityPlaylists({
         throw new Error("Dữ liệu danh sách phát không hợp lệ.");
       }
 
+      const categoryNamesById = new Map(
+        mediaCategories
+          .filter(
+            (item) =>
+              item.organizationId == null ||
+              item.organizationId === facility.organizationId,
+          )
+          .map((item) => [item.id, item.categoryName]),
+      );
+      const facilityMedia = mediaItems.filter(
+        (item) =>
+          item.facilityId === facility.id &&
+          item.organizationId === facility.organizationId,
+      );
+      const mediaCategoryById = new Map<string, string>();
+
+      facilityMedia.forEach((item) => {
+        const categoryName = item.categoryId
+          ? categoryNamesById.get(item.categoryId)
+          : undefined;
+        if (categoryName) mediaCategoryById.set(item.id, categoryName);
+      });
+
+      const availableCategories = Array.from(
+        new Set(mediaCategoryById.values()),
+      ).sort((a, b) => a.localeCompare(b, "vi"));
+      setCategoryOptions([
+        { label: "Tất cả", value: "all" },
+        ...availableCategories.map((value) => ({ label: value, value })),
+      ]);
+
       const mapped = response
         .filter(
           (item) =>
@@ -212,7 +239,9 @@ function FacilityPlaylists({
         .sort(
           (a, b) => dayjs(b.createdAt).valueOf() - dayjs(a.createdAt).valueOf(),
         )
-        .map(mapPlaylistResponseToFacilityPlaylist);
+        .map((item) =>
+          mapPlaylistResponseToFacilityPlaylist(item, mediaCategoryById),
+        );
 
       setPlaylists(mapped);
     } catch (error) {
@@ -252,10 +281,24 @@ function FacilityPlaylists({
         throw new Error("Dữ liệu Media không hợp lệ.");
       }
 
+      const mediaCategories = await mediaCategoryApi.getAll().catch((error) => {
+        console.warn("Không tải được danh mục lĩnh vực media:", error);
+        return [];
+      });
+      const categoryNamesById = new Map(
+        mediaCategories
+          .filter(
+            (item) =>
+              item.organizationId == null ||
+              item.organizationId === facility.organizationId,
+          )
+          .map((item) => [item.id, item.categoryName]),
+      );
       const mapped = mapMediaListToPlaylistSources(
         response,
         facility.id,
         facility.organizationId,
+        categoryNamesById,
       );
 
       setAvailableSources(mapped);
@@ -334,7 +377,7 @@ function FacilityPlaylists({
       const matchFacility = playlist.facilityId === facility.id;
 
       const matchCategory =
-        category === "all" || playlist.category === category;
+        category === "all" || Boolean(playlist.categories?.includes(category));
 
       const matchNewsType =
         newsType === "all" || playlist.newsType === newsType;
@@ -731,7 +774,9 @@ function FacilityPlaylists({
         <PlaylistForm
           mode={formMode}
           initialData={initialFormData}
-          categoryOptions={formCategoryOptions}
+          categoryOptions={categoryOptions.filter(
+            (option) => option.value !== "all",
+          )}
           saving={saving}
           categorySupported={false}
           onCancel={handleCancelForm}
@@ -823,7 +868,7 @@ function FacilityPlaylists({
         sources={availableSources}
         loading={loadingSources}
         allowTemplates={false}
-        categorySupported={false}
+        categorySupported
         onCancel={handleCancelSources}
         onConfirm={handleConfirmSources}
         onPreviewSource={handlePreviewSource}

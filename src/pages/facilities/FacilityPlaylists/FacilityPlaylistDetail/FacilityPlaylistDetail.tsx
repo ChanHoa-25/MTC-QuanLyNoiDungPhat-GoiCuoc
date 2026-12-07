@@ -15,6 +15,8 @@ import PlaylistPreviewModal from "../../../../components/playlists/PlaylistPrevi
 import AppButton from "../../../../components/common/AppButton";
 
 import { playlistApi } from "../../../../api/playlistApi";
+import { mediaApi } from "../../../../api/mediaApi";
+import { mediaCategoryApi } from "../../../../api/mediaCategoryApi";
 
 import type { PlaylistResponse } from "../../../../api/playlistApi";
 
@@ -57,6 +59,7 @@ function FacilityPlaylistDetail() {
   }>();
 
   const [playlist, setPlaylist] = useState<PlaylistResponse | null>(null);
+  const [playlistCategories, setPlaylistCategories] = useState<string[]>([]);
 
   const [loading, setLoading] = useState(true);
 
@@ -69,6 +72,7 @@ function FacilityPlaylistDetail() {
     let cancelled = false;
 
     setPlaylist(null);
+    setPlaylistCategories([]);
     setError("");
     setPreviewMediaId(null);
     setLoading(true);
@@ -93,7 +97,43 @@ function FacilityPlaylistDetail() {
           throw new Error("Danh sách phát không thuộc cơ sở hiện tại.");
         }
 
+        const [mediaItems, mediaCategories] = await Promise.all([
+          mediaApi.getAll().catch(() => []),
+          mediaCategoryApi.getAll().catch(() => []),
+        ]);
+        if (cancelled) return;
+
+        const categoryNameById = new Map(
+          mediaCategories
+            .filter(
+              (item) =>
+                item.organizationId == null ||
+                item.organizationId === response.organizationId,
+            )
+            .map((item) => [item.id, item.categoryName]),
+        );
+        const mediaById = new Map(
+          mediaItems
+            .filter(
+              (item) =>
+                item.facilityId === response.facilityId &&
+                item.organizationId === response.organizationId,
+            )
+            .map((item) => [item.id, item]),
+        );
+        const categories = Array.from(
+          new Set(
+            (response.items || [])
+              .map((item) => mediaById.get(item.mediaId)?.categoryId)
+              .map((categoryId) =>
+                categoryId ? categoryNameById.get(categoryId) : undefined,
+              )
+              .filter((name): name is string => Boolean(name)),
+          ),
+        );
+
         setPlaylist(response);
+        setPlaylistCategories(categories);
       } catch (error) {
         if (cancelled) return;
 
@@ -172,7 +212,8 @@ function FacilityPlaylistDetail() {
   const playlistInfo: PlaylistDetailInfo = {
     id: playlist.id,
     name: playlist.playlistName,
-    category: "—",
+    category:
+      playlistCategories.length > 0 ? playlistCategories.join(", ") : "—",
     createdBy: "—",
     createdAt: playlist.createdAt,
     description: playlist.description || "",

@@ -249,28 +249,33 @@ export const routes: RouteObject[] = [
 
               // Facilities
               {
-                path: ROUTES.FACILITIES,
-                element: <FacilitiesPage />,
-              },
-              {
-                path: "facilities/:facilityId/media/:mediaId",
-                element: <FacilityMediaDetail />,
-              },
-              {
-                path: "facilities/:facilityId/playlists/:playlistId",
-                element: <FacilityPlaylistDetail />,
-              },
-              {
-                path: "facilities/:facilityId/templates/create",
-                element: <FacilityTemplateFormPage mode="create" />,
-              },
-              {
-                path: "facilities/:facilityId/templates/:templateId/edit",
-                element: <FacilityTemplateFormPage mode="edit" />,
-              },
-              {
-                path: "facilities/:facilityId/templates/:templateId",
-                element: <FacilityTemplateFormPage mode="view" />,
+                element: <PermissionRoute permission="ORGS_VIEW" />,
+                children: [
+                  {
+                    path: ROUTES.FACILITIES,
+                    element: <FacilitiesPage />,
+                  },
+                  {
+                    path: "facilities/:facilityId/media/:mediaId",
+                    element: <FacilityMediaDetail />,
+                  },
+                  {
+                    path: "facilities/:facilityId/playlists/:playlistId",
+                    element: <FacilityPlaylistDetail />,
+                  },
+                  {
+                    path: "facilities/:facilityId/templates/create",
+                    element: <FacilityTemplateFormPage mode="create" />,
+                  },
+                  {
+                    path: "facilities/:facilityId/templates/:templateId/edit",
+                    element: <FacilityTemplateFormPage mode="edit" />,
+                  },
+                  {
+                    path: "facilities/:facilityId/templates/:templateId",
+                    element: <FacilityTemplateFormPage mode="view" />,
+                  },
+                ],
               },
 
               // Sources
