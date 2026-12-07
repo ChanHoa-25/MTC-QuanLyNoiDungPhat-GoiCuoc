@@ -26,13 +26,16 @@ export const ROUTES = {
   BROADCAST_APPROVE: "/broadcasts/:id/approve",
 
   REPORTS: "/reports",
+  REPORTS_FACILITIES: "/reports/facilities",
+  REPORTS_SOURCE_OVERVIEW: "/reports/source-overview",
+  REPORTS_DEVICE_OVERVIEW: "/reports/device-overview",
+  REPORTS_BROADCAST_OVERVIEW: "/reports/broadcast-overview",
 
   SETTINGS: "/settings",
   SETTINGS_CATEGORIES: "/settings/categories",
   SETTINGS_ROLES: "/settings/roles",
   SETTINGS_DISTRIBUTORS: "/settings/distributors",
   SETTINGS_LOGS: "/settings/logs",
-  SETTINGS_NEWS_MODE: "/settings/news-mode",
   SETTINGS_SYSTEM: "/settings/system",
   SETTINGS_PERSONAL: "/settings/personal",
 
@@ -60,5 +63,4 @@ export const SYSTEM_ROUTES = {
   SETTINGS_ROLES: ROUTES.SETTINGS_ROLES,
   SETTINGS_DISTRIBUTORS: ROUTES.SETTINGS_DISTRIBUTORS,
   SETTINGS_LOGS: ROUTES.SETTINGS_LOGS,
-  SETTINGS_NEWS_MODE: ROUTES.SETTINGS_NEWS_MODE,
 } as const;

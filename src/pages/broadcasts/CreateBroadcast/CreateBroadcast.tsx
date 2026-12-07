@@ -14,7 +14,6 @@ import {
   X,
   Check,
   Pencil,
-  Zap,
   Trash2,
   ChevronUp,
   ChevronDown,
@@ -36,7 +35,6 @@ import {
   type DeviceFacilityFilterValue,
 } from "./components/DeviceFacilityFilterModal";
 import { BroadcastConflictModal } from "./components/BroadcastConflictModal";
-import { SwitchModeConfirmModal } from "./components/SwitchModeConfirmModal";
 import "./CreateBroadcast.css";
 
 interface RecentPreset {
@@ -54,46 +52,6 @@ interface RecentPreset {
   startDate?: string;
   endDate?: string;
 }
-
-const DEFAULT_RECENT_PRESETS: RecentPreset[] = [
-  {
-    id: "preset-1",
-    name: "Bản tin buổi sáng – Linh Trung",
-    meta: "Phường Linh Trung · Hàng ngày 18:00:00",
-    thumbnail: mediaSample,
-    sourceId: "",
-    facilityIds: [],
-    timeOptionId: "opt-1",
-    title: "Bản tin buổi sáng – 2 thiết bị",
-    category: "Quảng cáo",
-  },
-  {
-    id: "preset-2",
-    name: "Thông báo khẩn – Toàn phường",
-    meta: "Tất cả thiết bị · Ngay, 1 lần",
-    thumbnail: mediaSample,
-    sourceId: "",
-    facilityIds: [],
-    timeOptionId: "opt-1",
-    title: "Thông báo khẩn – Toàn phường",
-    category: "Thông báo",
-  },
-  {
-    id: "preset-3",
-    name: "Nhạc hiệu đầu giờ – Linh Xuân",
-    meta: "Phường Linh Xuân · T2-T6 08:00:00",
-    thumbnail: mediaSample,
-    sourceId: "",
-    facilityIds: [],
-    timeOptionId: "opt-4",
-    title: "Nhạc hiệu đầu giờ – 5 thiết bị",
-    category: "Quảng cáo",
-    isExpired: true,
-    expiredDate: "13/10/2026 – 24/10/2026",
-    startDate: "2026-10-13",
-    endDate: "2026-10-24",
-  },
-];
 
 type SourceTypeFilter = "all" | "media" | "template" | "playlist";
 
@@ -166,10 +124,7 @@ export const CreateBroadcast: React.FC = () => {
 
   const [sources, setSources] = useState<SourceItem[]>([]);
   const [facilities, setFacilities] = useState<FacilityItem[]>([]);
-  const [recentPresets, setRecentPresets] = useState<RecentPreset[]>(
-    DEFAULT_RECENT_PRESETS,
-  );
-  const [activeTab, setActiveTab] = useState<"fast" | "standard">("fast");
+  const [recentPresets, setRecentPresets] = useState<RecentPreset[]>([]);
   const [recentExpanded, setRecentExpanded] = useState<boolean>(true);
 
   // Presets & Expired Warning (Frame S13)
@@ -208,8 +163,6 @@ export const CreateBroadcast: React.FC = () => {
   const [searchFacility, setSearchFacility] = useState<string>("");
   const [isDeviceFilterOpen, setIsDeviceFilterOpen] = useState<boolean>(false);
   const [isConflictModalOpen, setIsConflictModalOpen] =
-    useState<boolean>(false);
-  const [isSwitchModeModalOpen, setIsSwitchModeModalOpen] =
     useState<boolean>(false);
   const [broadcastPriority] = useState<"normal" | "priority">("normal");
   const [showValidationErrors, setShowValidationErrors] =
@@ -434,7 +387,7 @@ export const CreateBroadcast: React.FC = () => {
         );
         setRecentPresets(mappedPresets);
       } else {
-        setRecentPresets(DEFAULT_RECENT_PRESETS);
+        setRecentPresets([]);
       }
     });
 
@@ -560,29 +513,6 @@ export const CreateBroadcast: React.FC = () => {
       setBroadcastTitle(`${sourceName} – ${facilityName}`);
       return next;
     });
-  };
-
-  const handleTabClick = (tab: "fast" | "standard") => {
-    if (tab === activeTab) return;
-    if (
-      activeTab === "fast" &&
-      (selectedSourceIds.length > 0 || selectedFacilityIds.length > 0)
-    ) {
-      setIsSwitchModeModalOpen(true);
-      return;
-    }
-    setActiveTab(tab);
-  };
-
-  const handleConfirmSwitchMode = () => {
-    setIsSwitchModeModalOpen(false);
-    setSelectedSourceIds([]);
-    setSelectedFacilityIds([]);
-    setSelectedTimeOptionId("opt-1");
-    setBroadcastTitle("Chưa chọn media – Chưa chọn thiết bị");
-    setBroadcastCategory("Quảng cáo");
-    setActiveTab("standard");
-    message.info("Đã chuyển sang chế độ tạo bản tin Tiêu chuẩn");
   };
 
   const handleApplyPreset = (preset: RecentPreset) => {
@@ -1156,26 +1086,7 @@ export const CreateBroadcast: React.FC = () => {
         onChange={handleFileInputChange}
       />
 
-      <div className="create-broadcast-mode-tabs">
-        <button
-          type="button"
-          className={`create-broadcast-tab-pill ${
-            activeTab === "fast" ? "create-broadcast-tab-pill--active" : ""
-          }`}
-          onClick={() => handleTabClick("fast")}>
-          <Zap size={14} /> Nhanh
-        </button>
-        <button
-          type="button"
-          className={`create-broadcast-tab-pill ${
-            activeTab === "standard" ? "create-broadcast-tab-pill--active" : ""
-          }`}
-          onClick={() => handleTabClick("standard")}>
-          Tiêu chuẩn
-        </button>
-      </div>
-
-      <h1 className="create-broadcast-title">Thêm lịch phát mới</h1>
+      <h1 className="create-broadcast-title">Thêm bản tin điện tử</h1>
 
       {recentPresets.length > 0 && (
         <div className="recent-schedules-card">
@@ -2191,13 +2102,6 @@ export const CreateBroadcast: React.FC = () => {
         onClose={() => setIsConflictModalOpen(false)}
         onOverride={handleOverrideConflict}
         conflicts={apiConflicts}
-      />
-
-      <SwitchModeConfirmModal
-        isOpen={isSwitchModeModalOpen}
-        onClose={() => setIsSwitchModeModalOpen(false)}
-        onConfirm={handleConfirmSwitchMode}
-        targetModeName="Tiêu chuẩn"
       />
 
       {showToastError && (

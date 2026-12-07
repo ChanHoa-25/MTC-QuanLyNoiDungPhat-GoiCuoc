@@ -17,10 +17,6 @@ import type {
   FacilityProviderStatistic,
 } from "../pages/reports/types/report.types";
 import type {
-  SourceBroadcastStatistic,
-  SourceCircleStatistic,
-} from "../pages/reports/types/sourceReport.types";
-import type {
   DeviceBroadcastStatistic,
   DeviceCircleStatistic,
 } from "../pages/reports/types/deviceReport.types";
@@ -101,16 +97,66 @@ export interface MockRole {
 }
 
 export const mockPermissions: MockPermission[] = [
-  { id: "perm-facility-read", code: "facility.read", name: "Xem cơ sở", module: "facilities" },
-  { id: "perm-facility-write", code: "facility.write", name: "Quản lý cơ sở", module: "facilities" },
-  { id: "perm-device-read", code: "device.read", name: "Xem thiết bị", module: "devices" },
-  { id: "perm-device-write", code: "device.write", name: "Quản lý thiết bị", module: "devices" },
-  { id: "perm-content-read", code: "content.read", name: "Xem nội dung", module: "content" },
-  { id: "perm-content-write", code: "content.write", name: "Quản lý nội dung", module: "content" },
-  { id: "perm-content-approve", code: "content.approve", name: "Duyệt nội dung", module: "content" },
-  { id: "perm-broadcast-control", code: "broadcast.control", name: "Quản lý phát sóng", module: "broadcasts" },
-  { id: "perm-report-read", code: "report.read", name: "Xem báo cáo", module: "reports" },
-  { id: "perm-system-manage", code: "system.manage", name: "Quản lý hệ thống", module: "settings" },
+  {
+    id: "perm-facility-read",
+    code: "facility.read",
+    name: "Xem cơ sở",
+    module: "facilities",
+  },
+  {
+    id: "perm-facility-write",
+    code: "facility.write",
+    name: "Quản lý cơ sở",
+    module: "facilities",
+  },
+  {
+    id: "perm-device-read",
+    code: "device.read",
+    name: "Xem thiết bị",
+    module: "devices",
+  },
+  {
+    id: "perm-device-write",
+    code: "device.write",
+    name: "Quản lý thiết bị",
+    module: "devices",
+  },
+  {
+    id: "perm-content-read",
+    code: "content.read",
+    name: "Xem nội dung",
+    module: "content",
+  },
+  {
+    id: "perm-content-write",
+    code: "content.write",
+    name: "Quản lý nội dung",
+    module: "content",
+  },
+  {
+    id: "perm-content-approve",
+    code: "content.approve",
+    name: "Duyệt nội dung",
+    module: "content",
+  },
+  {
+    id: "perm-broadcast-control",
+    code: "broadcast.control",
+    name: "Quản lý phát sóng",
+    module: "broadcasts",
+  },
+  {
+    id: "perm-report-read",
+    code: "report.read",
+    name: "Xem báo cáo",
+    module: "reports",
+  },
+  {
+    id: "perm-system-manage",
+    code: "system.manage",
+    name: "Quản lý hệ thống",
+    module: "settings",
+  },
 ];
 
 export const mockRoles: MockRole[] = [
@@ -145,7 +191,11 @@ export const mockRoles: MockRole[] = [
     code: "content_editor",
     name: "Biên tập nội dung",
     description: "Tạo và cập nhật nội dung, không quản lý tài khoản.",
-    permissionIds: ["perm-facility-read", "perm-content-read", "perm-content-write"],
+    permissionIds: [
+      "perm-facility-read",
+      "perm-content-read",
+      "perm-content-write",
+    ],
   },
 ];
 
@@ -249,11 +299,46 @@ export interface MockCategory {
 }
 
 export const mockCategories: MockCategory[] = [
-  { id: "category-news", organizationId, code: "NEWS", name: "Tin tức", description: "Tin tức địa phương và thời sự.", status: "active" },
-  { id: "category-health", organizationId, code: "HEALTH", name: "Thể dục dưỡng sinh", description: "Nội dung chăm sóc sức khỏe cộng đồng.", status: "active" },
-  { id: "category-arts", organizationId, code: "ARTS", name: "Văn nghệ giải trí", description: "Chương trình văn nghệ và giải trí.", status: "active" },
-  { id: "category-education", organizationId, code: "EDU", name: "Giáo dục", description: "Nội dung giáo dục và phổ biến kiến thức.", status: "active" },
-  { id: "category-communication", organizationId, code: "COMM", name: "Tuyên truyền", description: "Thông tin tuyên truyền và thông báo cộng đồng.", status: "active" },
+  {
+    id: "category-news",
+    organizationId,
+    code: "NEWS",
+    name: "Tin tức",
+    description: "Tin tức địa phương và thời sự.",
+    status: "active",
+  },
+  {
+    id: "category-health",
+    organizationId,
+    code: "HEALTH",
+    name: "Thể dục dưỡng sinh",
+    description: "Nội dung chăm sóc sức khỏe cộng đồng.",
+    status: "active",
+  },
+  {
+    id: "category-arts",
+    organizationId,
+    code: "ARTS",
+    name: "Văn nghệ giải trí",
+    description: "Chương trình văn nghệ và giải trí.",
+    status: "active",
+  },
+  {
+    id: "category-education",
+    organizationId,
+    code: "EDU",
+    name: "Giáo dục",
+    description: "Nội dung giáo dục và phổ biến kiến thức.",
+    status: "active",
+  },
+  {
+    id: "category-communication",
+    organizationId,
+    code: "COMM",
+    name: "Tuyên truyền",
+    description: "Thông tin tuyên truyền và thông báo cộng đồng.",
+    status: "active",
+  },
 ];
 
 export interface MockDeviceRecord extends Device {
@@ -369,23 +454,25 @@ export const mockDeviceList: Device[] = mockDevices.map(
   }),
 );
 
-export const mockFacilityDevices: FacilityDevice[] = mockDevices.map((device) => ({
-  id: device.id,
-  facilityId: device.facilityId,
-  identifier: device.identifier,
-  name: device.name,
-  ipAddress: device.ipAddress,
-  facilityName: device.facilityName,
-  activityStatus: device.activityStatus,
-  connectionStatus: device.connectionStatus,
-  provider: device.provider,
-  simPhoneNumber: device.simPhone ?? "",
-  simSerial: device.simSerial ?? "",
-  tag: device.description ?? "",
-  address: device.address,
-  longitude: device.longitude ?? "",
-  latitude: device.latitude ?? "",
-}));
+export const mockFacilityDevices: FacilityDevice[] = mockDevices.map(
+  (device) => ({
+    id: device.id,
+    facilityId: device.facilityId,
+    identifier: device.identifier,
+    name: device.name,
+    ipAddress: device.ipAddress,
+    facilityName: device.facilityName,
+    activityStatus: device.activityStatus,
+    connectionStatus: device.connectionStatus,
+    provider: device.provider,
+    simPhoneNumber: device.simPhone ?? "",
+    simSerial: device.simSerial ?? "",
+    tag: device.description ?? "",
+    address: device.address,
+    longitude: device.longitude ?? "",
+    latitude: device.latitude ?? "",
+  }),
+);
 
 export interface MockInformationSource {
   id: string;
@@ -434,7 +521,7 @@ export const mockInformationSources: MockInformationSource[] = [
     facilityId: "hanoi",
     name: "Nguồn nội bộ Hà Nội",
     sourceType: "internal",
-      url: "internal://hanoi/local",
+    url: "internal://hanoi/local",
     categoryId: "category-news",
     status: "inactive",
     createdBy: "user-001",
@@ -503,15 +590,63 @@ export const mockMedia: FacilityMediaItem[] = [
 ];
 
 export const mockTemplates: FacilityTemplate[] = [
-  { id: "template-001", facilityId: "hcm", name: "Bản tin địa phương 16:9", aspectRatio: "16:9", createdAt, createdBy: "Nguyễn Minh Chinh" },
-  { id: "template-002", facilityId: "hcm", name: "Thông báo dọc 9:16", aspectRatio: "9:16", createdAt, createdBy: "Trần Thu Hà" },
-  { id: "template-003", facilityId: "da-nang", name: "Thông tin cộng đồng 1920 x 1080", aspectRatio: "1920 x 1080", createdAt, createdBy: "Trần Thu Hà" },
+  {
+    id: "template-001",
+    facilityId: "hcm",
+    name: "Bản tin địa phương 16:9",
+    aspectRatio: "16:9",
+    createdAt,
+    createdBy: "Nguyễn Minh Chinh",
+  },
+  {
+    id: "template-002",
+    facilityId: "hcm",
+    name: "Thông báo dọc 9:16",
+    aspectRatio: "9:16",
+    createdAt,
+    createdBy: "Trần Thu Hà",
+  },
+  {
+    id: "template-003",
+    facilityId: "da-nang",
+    name: "Thông tin cộng đồng 1920 x 1080",
+    aspectRatio: "1920 x 1080",
+    createdAt,
+    createdBy: "Trần Thu Hà",
+  },
 ];
 
 export const mockPlaylists: FacilityPlaylist[] = [
-  { id: "playlist-001", facilityId: "hcm", name: "Bản tin sáng", duration: "00:25:00", category: "Tin tức", createdBy: "Nguyễn Minh Chinh", createdAt, newsType: "Bản tin phát thanh" },
-  { id: "playlist-002", facilityId: "hcm", name: "Thể dục buổi sáng", duration: "00:30:00", category: "Thể dục dưỡng sinh", createdBy: "Lê Quốc Bảo", createdAt, newsType: "Bản tin phát thanh" },
-  { id: "playlist-003", facilityId: "da-nang", name: "Thông tin cuối tuần", duration: "00:18:00", category: "Tuyên truyền", createdBy: "Trần Thu Hà", createdAt, newsType: "Bản tin điện tử" },
+  {
+    id: "playlist-001",
+    facilityId: "hcm",
+    name: "Bản tin sáng",
+    duration: "00:25:00",
+    category: "Tin tức",
+    createdBy: "Nguyễn Minh Chinh",
+    createdAt,
+    newsType: "Bản tin phát thanh",
+  },
+  {
+    id: "playlist-002",
+    facilityId: "hcm",
+    name: "Thể dục buổi sáng",
+    duration: "00:30:00",
+    category: "Thể dục dưỡng sinh",
+    createdBy: "Lê Quốc Bảo",
+    createdAt,
+    newsType: "Bản tin phát thanh",
+  },
+  {
+    id: "playlist-003",
+    facilityId: "da-nang",
+    name: "Thông tin cuối tuần",
+    duration: "00:18:00",
+    category: "Tuyên truyền",
+    createdBy: "Trần Thu Hà",
+    createdAt,
+    newsType: "Bản tin điện tử",
+  },
 ];
 
 export interface MockPlaylistItem {
@@ -524,9 +659,30 @@ export interface MockPlaylistItem {
 }
 
 export const mockPlaylistItems: MockPlaylistItem[] = [
-  { id: "playlist-item-001", playlistId: "playlist-001", mediaId: "media-001", position: 1, durationSeconds: 900, createdAt },
-  { id: "playlist-item-002", playlistId: "playlist-002", mediaId: "media-002", position: 1, durationSeconds: 1800, createdAt },
-  { id: "playlist-item-003", playlistId: "playlist-003", mediaId: "media-003", position: 1, durationSeconds: 1080, createdAt },
+  {
+    id: "playlist-item-001",
+    playlistId: "playlist-001",
+    mediaId: "media-001",
+    position: 1,
+    durationSeconds: 900,
+    createdAt,
+  },
+  {
+    id: "playlist-item-002",
+    playlistId: "playlist-002",
+    mediaId: "media-002",
+    position: 1,
+    durationSeconds: 1800,
+    createdAt,
+  },
+  {
+    id: "playlist-item-003",
+    playlistId: "playlist-003",
+    mediaId: "media-003",
+    position: 1,
+    durationSeconds: 1080,
+    createdAt,
+  },
 ];
 
 export interface MockBroadcast {
@@ -602,29 +758,136 @@ export interface MockBroadcastTarget {
 }
 
 export const mockBroadcastTargets: MockBroadcastTarget[] = [
-  { id: "broadcast-target-001", broadcastId: "broadcast-001", facilityId: "linh-xuan", deviceId: "1", createdAt },
-  { id: "broadcast-target-002", broadcastId: "broadcast-001", facilityId: "binh-chieu", deviceId: "2", createdAt },
-  { id: "broadcast-target-003", broadcastId: "broadcast-002", facilityId: "hai-chau", deviceId: "21", createdAt },
+  {
+    id: "broadcast-target-001",
+    broadcastId: "broadcast-001",
+    facilityId: "linh-xuan",
+    deviceId: "1",
+    createdAt,
+  },
+  {
+    id: "broadcast-target-002",
+    broadcastId: "broadcast-001",
+    facilityId: "binh-chieu",
+    deviceId: "2",
+    createdAt,
+  },
+  {
+    id: "broadcast-target-003",
+    broadcastId: "broadcast-002",
+    facilityId: "hai-chau",
+    deviceId: "21",
+    createdAt,
+  },
 ];
 
 export const mockDeviceSchedules: DeviceScheduleItem[] = [
-  { id: "schedule-001", deviceId: "1", title: "Bản tin sáng", category: "news", startTime: "06:00", endTime: "06:30", date: "2026-11-03", priority: true, status: "playing" },
-  { id: "schedule-002", deviceId: "1", title: "Thể dục dưỡng sinh", category: "education", startTime: "07:00", endTime: "07:30", date: "2026-11-03", priority: false, status: "scheduled" },
-  { id: "schedule-003", deviceId: "2", title: "Thông báo cộng đồng", category: "communication", startTime: "08:00", endTime: "08:15", date: "2026-11-03", priority: true, status: "scheduled" },
-  { id: "schedule-004", deviceId: "20", title: "Chương trình văn nghệ", category: "arts", startTime: "09:00", endTime: "10:00", date: "2026-11-06", priority: false, status: "scheduled" },
+  {
+    id: "schedule-001",
+    deviceId: "1",
+    title: "Bản tin sáng",
+    category: "news",
+    startTime: "06:00",
+    endTime: "06:30",
+    date: "2026-11-03",
+    priority: true,
+    status: "playing",
+  },
+  {
+    id: "schedule-002",
+    deviceId: "1",
+    title: "Thể dục dưỡng sinh",
+    category: "education",
+    startTime: "07:00",
+    endTime: "07:30",
+    date: "2026-11-03",
+    priority: false,
+    status: "scheduled",
+  },
+  {
+    id: "schedule-003",
+    deviceId: "2",
+    title: "Thông báo cộng đồng",
+    category: "communication",
+    startTime: "08:00",
+    endTime: "08:15",
+    date: "2026-11-03",
+    priority: true,
+    status: "scheduled",
+  },
+  {
+    id: "schedule-004",
+    deviceId: "20",
+    title: "Chương trình văn nghệ",
+    category: "arts",
+    startTime: "09:00",
+    endTime: "10:00",
+    date: "2026-11-06",
+    priority: false,
+    status: "scheduled",
+  },
 ];
 
 export const mockDeviceActivityHistory: DeviceActivityHistoryItem[] = [
-  { id: "activity-001", deviceId: "1", time: "2026-11-05T00:00:00", activity: "Kết nối lại", type: "reconnected", note: "Thiết bị kết nối thành công." },
-  { id: "activity-002", deviceId: "1", time: "2026-11-05T00:05:00", activity: "Phát bản tin", type: "broadcast", note: "Bản tin sáng." },
-  { id: "activity-003", deviceId: "2", time: "2026-11-04T23:30:00", activity: "Mất kết nối", type: "disconnected", note: "Không nhận được tín hiệu." },
-  { id: "activity-004", deviceId: "3", time: "2026-11-04T08:30:00", activity: "Điều chỉnh âm lượng", type: "volume_changed", note: "Âm lượng được đặt ở mức 50%." },
+  {
+    id: "activity-001",
+    deviceId: "1",
+    time: "2026-11-05T00:00:00",
+    activity: "Kết nối lại",
+    type: "reconnected",
+    note: "Thiết bị kết nối thành công.",
+  },
+  {
+    id: "activity-002",
+    deviceId: "1",
+    time: "2026-11-05T00:05:00",
+    activity: "Phát bản tin",
+    type: "broadcast",
+    note: "Bản tin sáng.",
+  },
+  {
+    id: "activity-003",
+    deviceId: "2",
+    time: "2026-11-04T23:30:00",
+    activity: "Mất kết nối",
+    type: "disconnected",
+    note: "Không nhận được tín hiệu.",
+  },
+  {
+    id: "activity-004",
+    deviceId: "3",
+    time: "2026-11-04T08:30:00",
+    activity: "Điều chỉnh âm lượng",
+    type: "volume_changed",
+    note: "Âm lượng được đặt ở mức 50%.",
+  },
 ];
 
 export const mockDeviceBroadcastHistory: DeviceBroadcastHistoryItem[] = [
-  { id: "broadcast-history-001", deviceId: "1", title: "Bản tin sáng", duration: "00:30:00", startTime: "2026-11-05T06:00:00", endTime: "2026-11-05T06:30:00" },
-  { id: "broadcast-history-002", deviceId: "1", title: "Thông báo cộng đồng", duration: "00:10:00", startTime: "2026-11-04T16:00:00", endTime: "2026-11-04T16:10:00" },
-  { id: "broadcast-history-003", deviceId: "2", title: "Tin tức địa phương", duration: "00:20:00", startTime: "2026-11-04T07:00:00", endTime: "2026-11-04T07:20:00" },
+  {
+    id: "broadcast-history-001",
+    deviceId: "1",
+    title: "Bản tin sáng",
+    duration: "00:30:00",
+    startTime: "2026-11-05T06:00:00",
+    endTime: "2026-11-05T06:30:00",
+  },
+  {
+    id: "broadcast-history-002",
+    deviceId: "1",
+    title: "Thông báo cộng đồng",
+    duration: "00:10:00",
+    startTime: "2026-11-04T16:00:00",
+    endTime: "2026-11-04T16:10:00",
+  },
+  {
+    id: "broadcast-history-003",
+    deviceId: "2",
+    title: "Tin tức địa phương",
+    duration: "00:20:00",
+    startTime: "2026-11-04T07:00:00",
+    endTime: "2026-11-04T07:20:00",
+  },
 ];
 
 export interface MockSubscriptionPlan {
@@ -640,9 +903,39 @@ export interface MockSubscriptionPlan {
 }
 
 export const mockSubscriptionPlans: MockSubscriptionPlan[] = [
-  { id: "plan-5gb-monthly", code: "5GB-MONTHLY", name: "5GB/tháng", capacityBytes: 5368709120, periodMonths: 1, price: 50000, currency: "VND", status: "active", description: "Gói lưu trữ 5 GB theo tháng." },
-  { id: "plan-10gb-monthly", code: "10GB-MONTHLY", name: "10GB/tháng", capacityBytes: 10737418240, periodMonths: 1, price: 100000, currency: "VND", status: "active", description: "Gói lưu trữ 10 GB theo tháng." },
-  { id: "plan-50gb-yearly", code: "50GB-YEARLY", name: "50GB/năm", capacityBytes: 53687091200, periodMonths: 12, price: 900000, currency: "VND", status: "active", description: "Gói lưu trữ 50 GB theo năm." },
+  {
+    id: "plan-5gb-monthly",
+    code: "5GB-MONTHLY",
+    name: "5GB/tháng",
+    capacityBytes: 5368709120,
+    periodMonths: 1,
+    price: 50000,
+    currency: "VND",
+    status: "active",
+    description: "Gói lưu trữ 5 GB theo tháng.",
+  },
+  {
+    id: "plan-10gb-monthly",
+    code: "10GB-MONTHLY",
+    name: "10GB/tháng",
+    capacityBytes: 10737418240,
+    periodMonths: 1,
+    price: 100000,
+    currency: "VND",
+    status: "active",
+    description: "Gói lưu trữ 10 GB theo tháng.",
+  },
+  {
+    id: "plan-50gb-yearly",
+    code: "50GB-YEARLY",
+    name: "50GB/năm",
+    capacityBytes: 53687091200,
+    periodMonths: 12,
+    price: 900000,
+    currency: "VND",
+    status: "active",
+    description: "Gói lưu trữ 50 GB theo năm.",
+  },
 ];
 
 export interface MockSubscription {
@@ -689,9 +982,48 @@ export interface MockRenewal {
 }
 
 export const mockRenewals: MockRenewal[] = [
-  { id: "renewal-001", subscriptionId: "subscription-001", planId: "plan-5gb-monthly", renewedBy: "user-001", renewedAt: "2026-10-01T10:00:00.000Z", periodStart: "2026-10-01T00:00:00.000Z", periodEnd: "2026-11-01T00:00:00.000Z", amount: 50000, currency: "VND", paymentMethod: "bank_transfer", status: "paid", transactionReference: "MOCK-TXN-0001" },
-  { id: "renewal-002", subscriptionId: "subscription-001", planId: "plan-5gb-monthly", renewedBy: "user-001", renewedAt: "2026-09-01T10:00:00.000Z", periodStart: "2026-09-01T00:00:00.000Z", periodEnd: "2026-10-01T00:00:00.000Z", amount: 50000, currency: "VND", paymentMethod: "momo", status: "paid", transactionReference: "MOCK-TXN-0002" },
-  { id: "renewal-003", subscriptionId: "subscription-001", planId: "plan-10gb-monthly", renewedBy: "user-001", renewedAt: "2026-08-01T10:00:00.000Z", periodStart: "2026-08-01T00:00:00.000Z", periodEnd: "2026-09-01T00:00:00.000Z", amount: 100000, currency: "VND", paymentMethod: "international_card", status: "paid", transactionReference: "MOCK-TXN-0003" },
+  {
+    id: "renewal-001",
+    subscriptionId: "subscription-001",
+    planId: "plan-5gb-monthly",
+    renewedBy: "user-001",
+    renewedAt: "2026-10-01T10:00:00.000Z",
+    periodStart: "2026-10-01T00:00:00.000Z",
+    periodEnd: "2026-11-01T00:00:00.000Z",
+    amount: 50000,
+    currency: "VND",
+    paymentMethod: "bank_transfer",
+    status: "paid",
+    transactionReference: "MOCK-TXN-0001",
+  },
+  {
+    id: "renewal-002",
+    subscriptionId: "subscription-001",
+    planId: "plan-5gb-monthly",
+    renewedBy: "user-001",
+    renewedAt: "2026-09-01T10:00:00.000Z",
+    periodStart: "2026-09-01T00:00:00.000Z",
+    periodEnd: "2026-10-01T00:00:00.000Z",
+    amount: 50000,
+    currency: "VND",
+    paymentMethod: "momo",
+    status: "paid",
+    transactionReference: "MOCK-TXN-0002",
+  },
+  {
+    id: "renewal-003",
+    subscriptionId: "subscription-001",
+    planId: "plan-10gb-monthly",
+    renewedBy: "user-001",
+    renewedAt: "2026-08-01T10:00:00.000Z",
+    periodStart: "2026-08-01T00:00:00.000Z",
+    periodEnd: "2026-09-01T00:00:00.000Z",
+    amount: 100000,
+    currency: "VND",
+    paymentMethod: "international_card",
+    status: "paid",
+    transactionReference: "MOCK-TXN-0003",
+  },
 ];
 
 export interface MockPayment {
@@ -765,9 +1097,30 @@ export interface MockSystemSetting {
 }
 
 export const mockSystemSettings: MockSystemSetting[] = [
-  { id: "setting-001", organizationId, key: "timezone", value: "Asia/Ho_Chi_Minh", updatedBy: "user-001", updatedAt },
-  { id: "setting-002", organizationId, key: "broadcast_mode", value: "scheduled", updatedBy: "user-001", updatedAt },
-  { id: "setting-003", organizationId, key: "media_upload_limits", value: { maxImageMb: 20, maxAudioMb: 100, maxVideoMb: 500 }, updatedBy: "user-001", updatedAt },
+  {
+    id: "setting-001",
+    organizationId,
+    key: "timezone",
+    value: "Asia/Ho_Chi_Minh",
+    updatedBy: "user-001",
+    updatedAt,
+  },
+  {
+    id: "setting-002",
+    organizationId,
+    key: "broadcast_mode",
+    value: "scheduled",
+    updatedBy: "user-001",
+    updatedAt,
+  },
+  {
+    id: "setting-003",
+    organizationId,
+    key: "media_upload_limits",
+    value: { maxImageMb: 20, maxAudioMb: 100, maxVideoMb: 500 },
+    updatedBy: "user-001",
+    updatedAt,
+  },
 ];
 
 export interface MockChannel {
@@ -784,8 +1137,30 @@ export interface MockChannel {
 }
 
 export const mockChannels: MockChannel[] = [
-  { id: "channel-001", organizationId, facilityId: "hcm", name: "Kênh phát thanh 1", relayChannel: "Kênh tiếp sóng 1", fmChannel: "FM 99.9 MHz", status: "active", description: "Kênh phát thanh mẫu của TP. Hồ Chí Minh.", createdAt, updatedAt },
-  { id: "channel-002", organizationId, facilityId: "da-nang", name: "Kênh thông tin Đà Nẵng", relayChannel: "Kênh tiếp sóng 2", fmChannel: "FM 100.5 MHz", status: "active", description: "Kênh phát thanh mẫu của Đà Nẵng.", createdAt, updatedAt },
+  {
+    id: "channel-001",
+    organizationId,
+    facilityId: "hcm",
+    name: "Kênh phát thanh 1",
+    relayChannel: "Kênh tiếp sóng 1",
+    fmChannel: "FM 99.9 MHz",
+    status: "active",
+    description: "Kênh phát thanh mẫu của TP. Hồ Chí Minh.",
+    createdAt,
+    updatedAt,
+  },
+  {
+    id: "channel-002",
+    organizationId,
+    facilityId: "da-nang",
+    name: "Kênh thông tin Đà Nẵng",
+    relayChannel: "Kênh tiếp sóng 2",
+    fmChannel: "FM 100.5 MHz",
+    status: "active",
+    description: "Kênh phát thanh mẫu của Đà Nẵng.",
+    createdAt,
+    updatedAt,
+  },
 ];
 
 export interface MockChannelFacilityShare {
@@ -798,8 +1173,22 @@ export interface MockChannelFacilityShare {
 }
 
 export const mockChannelFacilityShares: MockChannelFacilityShare[] = [
-  { id: "channel-share-001", channelId: "channel-001", facilityId: "thu-duc", sharedBy: "user-001", sharedAt: createdAt, status: "active" },
-  { id: "channel-share-002", channelId: "channel-001", facilityId: "quan-1", sharedBy: "user-001", sharedAt: createdAt, status: "active" },
+  {
+    id: "channel-share-001",
+    channelId: "channel-001",
+    facilityId: "thu-duc",
+    sharedBy: "user-001",
+    sharedAt: createdAt,
+    status: "active",
+  },
+  {
+    id: "channel-share-002",
+    channelId: "channel-001",
+    facilityId: "quan-1",
+    sharedBy: "user-001",
+    sharedAt: createdAt,
+    status: "active",
+  },
 ];
 
 export interface MockReportExport {
@@ -820,7 +1209,11 @@ export const mockReportExports: MockReportExport[] = [
     organizationId,
     requestedBy: "user-001",
     reportType: "devices",
-    filters: { startDate: "2026-11-01", endDate: "2026-11-05", facilityId: "hcm" },
+    filters: {
+      startDate: "2026-11-01",
+      endDate: "2026-11-05",
+      facilityId: "hcm",
+    },
     fileUrl: "/sample-reports/device-report.xlsx",
     status: "completed",
     createdAt,
@@ -871,14 +1264,6 @@ function getDescendantIds(facilityId: string): Set<string> {
   return result;
 }
 
-export const mockFacilityReports: FacilityReportItem[] = topLevelFacilities.map(
-  (facility) => ({
-    id: facility.id,
-    facilityName: facility.facilityName,
-    totalChildren: mockFacilities.filter((item) => item.parentId === facility.id).length,
-  }),
-);
-
 export const mockDeviceReports: DeviceReportItem[] = topLevelFacilities.map(
   (facility) => {
     const descendants = getDescendantIds(facility.id);
@@ -889,30 +1274,15 @@ export const mockDeviceReports: DeviceReportItem[] = topLevelFacilities.map(
       id: facility.id,
       facilityName: facility.facilityName,
       deviceCount: devices.length,
-      otherDeviceCount: devices.filter((device) => device.connection === "offline").length,
-    };
-  },
-);
-
-export const mockSourceReports: SourceReportItem[] = topLevelFacilities.map(
-  (facility) => {
-    const descendants = getDescendantIds(facility.id);
-    const devices = mockDevices.filter((device) =>
-      descendants.has(device.facilityId),
-    );
-    return {
-      id: facility.id,
-      facilityName: facility.facilityName,
-      deviceCount: devices.length,
-      otherDeviceCount: mockInformationSources.filter(
-        (source) => descendants.has(source.facilityId),
+      otherDeviceCount: devices.filter(
+        (device) => device.connection === "offline",
       ).length,
     };
   },
 );
 
-export const mockBroadcastReports: BroadcastReportItem[] = topLevelFacilities.map(
-  (facility) => {
+export const mockBroadcastReports: BroadcastReportItem[] =
+  topLevelFacilities.map((facility) => {
     const descendants = getDescendantIds(facility.id);
     const devices = mockDevices.filter((device) =>
       descendants.has(device.facilityId),
@@ -923,24 +1293,9 @@ export const mockBroadcastReports: BroadcastReportItem[] = topLevelFacilities.ma
       deviceCount: mockBroadcastTargets.filter((target) =>
         descendants.has(target.facilityId),
       ).length,
-      otherDeviceCount: devices.filter((device) => device.broadcast === "stopped").length,
-    };
-  },
-);
-
-export const mockFacilityProviderStatistics: FacilityProviderStatistic[] =
-  topLevelFacilities.map((facility) => {
-    const descendants = getDescendantIds(facility.id);
-    const devices = mockDevices.filter((device) =>
-      descendants.has(device.facilityId),
-    );
-    return {
-      facilityName: facility.facilityName,
-      provider3: 0,
-      provider2: 0,
-      provider1: 0,
-      viettel: devices.filter((device) => device.provider === "Viettel").length,
-      mobifone: devices.filter((device) => device.provider === "MobiFone").length,
+      otherDeviceCount: devices.filter(
+        (device) => device.broadcast === "stopped",
+      ).length,
     };
   });
 
@@ -955,18 +1310,16 @@ function getBroadcastCounts(facilityId: string) {
     broadcastIds.has(broadcast.id),
   );
   return {
-    playing: targetBroadcasts.filter((item) => item.status === "playing").length,
-    cancelled: targetBroadcasts.filter((item) => item.status === "cancelled").length,
-    completed: targetBroadcasts.filter((item) => item.status === "completed").length,
-    unscheduled: targetBroadcasts.filter((item) => item.status === "scheduled").length,
+    playing: targetBroadcasts.filter((item) => item.status === "playing")
+      .length,
+    cancelled: targetBroadcasts.filter((item) => item.status === "cancelled")
+      .length,
+    completed: targetBroadcasts.filter((item) => item.status === "completed")
+      .length,
+    unscheduled: targetBroadcasts.filter((item) => item.status === "scheduled")
+      .length,
   };
 }
-
-export const mockSourceBroadcastStatistics: SourceBroadcastStatistic[] =
-  topLevelFacilities.map((facility) => ({
-    facilityName: facility.facilityName,
-    ...getBroadcastCounts(facility.id),
-  }));
 
 export const mockDeviceBroadcastStatistics: DeviceBroadcastStatistic[] =
   topLevelFacilities.map((facility) => ({
@@ -984,24 +1337,11 @@ export const mockFacilityCircleStatistics: FacilityCircleStatistic[] =
   topLevelFacilities.map((facility, index) => ({
     id: `facility-circle-${facility.id}`,
     facilityName: facility.facilityName,
-    value: mockFacilities.filter((item) => item.parentId === facility.id).length,
+    value: mockFacilities.filter((item) => item.parentId === facility.id)
+      .length,
     color: ["#FEB700", "#34CD26", "#5490EB"][index % 3],
     backgroundColor: ["#FFF5E1", "#E3FFE1", "#E1EDFF"][index % 3],
   }));
-
-export const mockSourceCircleStatistics: SourceCircleStatistic[] =
-  topLevelFacilities.map((facility, index) => {
-    const descendants = getDescendantIds(facility.id);
-    return {
-      id: `source-circle-${facility.id}`,
-      facilityName: facility.facilityName,
-      value: mockInformationSources.filter((source) =>
-        descendants.has(source.facilityId),
-      ).length,
-      color: ["#FEB700", "#34CD26", "#5490EB"][index % 3],
-      backgroundColor: ["#FFF5E1", "#E3FFE1", "#E1EDFF"][index % 3],
-    };
-  });
 
 export const mockDeviceCircleStatistics: DeviceCircleStatistic[] =
   topLevelFacilities.map((facility, index) => {
@@ -1009,9 +1349,8 @@ export const mockDeviceCircleStatistics: DeviceCircleStatistic[] =
     return {
       id: `device-circle-${facility.id}`,
       facilityName: facility.facilityName,
-      value: mockDevices.filter((device) =>
-        descendants.has(device.facilityId),
-      ).length,
+      value: mockDevices.filter((device) => descendants.has(device.facilityId))
+        .length,
       color: ["#FEB700", "#34CD26", "#5490EB"][index % 3],
       backgroundColor: ["#FFF5E1", "#E3FFE1", "#E1EDFF"][index % 3],
     };
@@ -1038,5 +1377,6 @@ export const mockDashboardDevices = mockDevices.map((device, index) => ({
   address: device.address,
   latitude: Number(device.latitude),
   longitude: Number(device.longitude),
-  status: device.connection === "online" ? "online" as const : "offline" as const,
+  status:
+    device.connection === "online" ? ("online" as const) : ("offline" as const),
 }));

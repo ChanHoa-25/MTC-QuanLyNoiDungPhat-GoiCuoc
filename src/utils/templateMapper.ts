@@ -38,39 +38,49 @@ interface TemplateLayoutConfig {
 function parseLayoutConfig(
   layoutConfigJson?: string | null,
 ): TemplateLayoutConfig {
-  if (!layoutConfigJson) {
-    return {};
-  }
+  if (!layoutConfigJson) return {};
 
   try {
     const parsed = JSON.parse(layoutConfigJson);
-
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return {};
     }
 
-    const layers = Array.isArray(parsed.layers)
-      ? parsed.layers.filter(
-          (layer: unknown) =>
-            layer !== null &&
-            typeof layer === "object" &&
-            !Array.isArray(layer),
-        )
-      : [];
-
     return {
-      duration:
-        typeof parsed.duration === "string"
-          ? parsed.duration
-          : DEFAULT_DURATION,
-
-      layers,
+      duration: typeof parsed.duration === "string" ? parsed.duration : undefined,
+      layers: Array.isArray(parsed.layers)
+        ? parsed.layers.filter(
+            (layer: unknown) =>
+              layer !== null &&
+              typeof layer === "object" &&
+              !Array.isArray(layer),
+          )
+        : undefined,
     };
   } catch {
     console.warn("Cấu hình bố cục bản mẫu không hợp lệ");
-
     return {};
   }
+}
+
+export function getTemplateMediaConfiguration(layoutConfigJson?: string | null) {
+  const { duration, layers } = parseLayoutConfig(layoutConfigJson);
+  const mediaIds = layers
+    ? Array.from(
+        new Set(
+          layers
+            .map((layer) => layer.sourceId)
+            .filter(isGuid)
+            .map((id) => id.toLowerCase()),
+        ),
+      )
+    : null;
+
+  return {
+    mediaIds,
+    duration:
+      duration && /^\d{2,}:[0-5]\d:[0-5]\d$/.test(duration) ? duration : null,
+  };
 }
 
 // Chuyển dữ liệu Backend thành dữ liệu Form.

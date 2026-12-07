@@ -69,6 +69,12 @@ export const endUserMenu: SidebarMenuEntry[] = [
     key: ROUTES.REPORTS,
     label: "Báo cáo",
     icon: ChartLine,
+    children: [
+      { key: ROUTES.REPORTS_FACILITIES, label: "Cơ sở" },
+      { key: ROUTES.REPORTS_SOURCE_OVERVIEW, label: "Nguồn tin" },
+      { key: ROUTES.REPORTS_DEVICE_OVERVIEW, label: "Thiết bị" },
+      { key: ROUTES.REPORTS_BROADCAST_OVERVIEW, label: "Bản tin" },
+    ],
   },
 
   "divider",
@@ -93,10 +99,6 @@ export const endUserMenu: SidebarMenuEntry[] = [
       {
         key: ROUTES.SETTINGS_LOGS,
         label: "Nhật ký người dùng",
-      },
-      {
-        key: ROUTES.SETTINGS_NEWS_MODE,
-        label: "Chế độ tạo bản tin",
       },
       {
         key: ROUTES.SETTINGS_SYSTEM,

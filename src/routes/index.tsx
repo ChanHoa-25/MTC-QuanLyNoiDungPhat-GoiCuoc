@@ -30,10 +30,9 @@ import DeviceForm from "../pages/devices/components/DeviceForm/DeviceForm";
 import ForbiddenPage from "../pages/errors/ForbiddenPage";
 import NotFoundPage from "../pages/errors/NotFoundPage";
 
-import ComingSoonPage from "../pages/ComingSoonPage";
-
 import { ROUTES, SYSTEM_ROUTES } from "../constants/route.constants";
 import ReportsPage from "../pages/reports/ReportsPage";
+import SourceReportDetail from "../pages/reports/SourceReport/SourceReportDetail";
 import FacilityTemplateFormPage from "../pages/facilities/FacilityTemplates/FacilityTemplateFormPage";
 
 import SourceMediaPage, { SourceMediaDetailPage } from "../pages/sources/media";
@@ -91,9 +90,17 @@ function DashboardRoute() {
 }
 
 function ReportsRoute() {
-  const { isSystemUser } = useAuth();
+  const { user, isSystemUser } = useAuth();
 
-  return isSystemUser ? <ComingSoonPage title="Báo cáo" /> : <ReportsPage />;
+  if (isSystemUser) {
+    return <Navigate to={SYSTEM_ROUTES.REPORTS_DEVICES} replace />;
+  }
+
+  if (!user?.organizationId) {
+    return <Navigate to={ROUTES.FORBIDDEN} replace />;
+  }
+
+  return <PermissionRoute permission="REPORT_VIEW" />;
 }
 
 function SettingsRoute() {
@@ -413,12 +420,6 @@ export const routes: RouteObject[] = [
                 element: <UpgradePackageDetail />,
               },
               {
-                path: SYSTEM_ROUTES.REPORTS,
-                element: (
-                  <Navigate to={SYSTEM_ROUTES.REPORTS_DEVICES} replace />
-                ),
-              },
-              {
                 path: SYSTEM_ROUTES.REPORTS_DEVICES,
                 element: <SystemReportsPage />,
               },
@@ -445,17 +446,44 @@ export const routes: RouteObject[] = [
           // CHỨC NĂNG DÙNG CHUNG
           // ===========================
 
-          // Reports
-          {
-            path: ROUTES.REPORTS,
-            element: <ReportsRoute />,
-          },
-
           // Settings
           {
             path: ROUTES.SETTINGS,
             element: <SettingsRoute />,
           },
+          // Báo cáo
+
+          {
+            path: ROUTES.REPORTS,
+            element: <ReportsRoute />,
+            children: [
+              {
+                index: true,
+                element: <Navigate to={ROUTES.REPORTS_FACILITIES} replace />,
+              },
+              {
+                path: ROUTES.REPORTS_FACILITIES,
+                element: <ReportsPage report="facilities" />,
+              },
+              {
+                path: ROUTES.REPORTS_SOURCE_OVERVIEW,
+                element: <ReportsPage report="sources" />,
+                children: [{
+                  path: ":kind/:sourceId",
+                  element: <SourceReportDetail />,
+                }],
+              },
+              {
+                path: ROUTES.REPORTS_DEVICE_OVERVIEW,
+                element: <ReportsPage report="devices" />,
+              },
+              {
+                path: ROUTES.REPORTS_BROADCAST_OVERVIEW,
+                element: <ReportsPage report="broadcasts" />,
+              },
+            ],
+          },
+
           {
             element: <CategoryPermissionRoute />,
             children: [
@@ -508,10 +536,6 @@ export const routes: RouteObject[] = [
                 element: <UserLogsSettings />,
               },
             ],
-          },
-          {
-            path: ROUTES.SETTINGS_NEWS_MODE,
-            element: <ComingSoonPage title="Chế độ tạo bản tin" />,
           },
         ],
       },

@@ -14,7 +14,7 @@ const settingsLabels: Record<string, string> = {
   [ROUTES.SETTINGS_CATEGORIES]: "Danh mục - Lĩnh vực",
   [ROUTES.SETTINGS_DISTRIBUTORS]: "Danh mục nhà phân phối thiết bị",
   [ROUTES.SETTINGS_LOGS]: "Nhật ký người dùng",
-  [ROUTES.SETTINGS_NEWS_MODE]: "Chế độ tạo bản tin",
+
   [ROUTES.SETTINGS_SYSTEM]: "Thiết lập hệ thống",
   [ROUTES.SETTINGS_PERSONAL]: "Cấu hình cá nhân",
 };

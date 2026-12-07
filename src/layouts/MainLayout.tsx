@@ -69,6 +69,13 @@ function MainLayoutContent({
   // Quyền xem nhật ký người dùng
   const canViewUserLogs = !loading && !error && hasPermission("AUDITLOG_VIEW");
 
+  const canViewReports =
+    !isSystemUser &&
+    !loading &&
+    !error &&
+    Boolean(user?.organizationId) &&
+    hasPermission("REPORT_VIEW");
+
   // Lọc menu theo quyền của tài khoản
   const menu = useMemo(() => {
     // Lọc menu System User
@@ -92,41 +99,53 @@ function MainLayoutContent({
     }
 
     // Lọc menu End User
-    return endUserMenu.map((item) => {
-      if (
-        typeof item === "string" ||
-        item.key !== ROUTES.SETTINGS ||
-        !item.children
-      ) {
-        return item;
-      }
-
-      return {
-        ...item,
-        children: item.children.filter((child) => {
-          if (child.key === ROUTES.SETTINGS_CATEGORIES) {
-            return canViewCategories;
-          }
-
-          if (child.key === ROUTES.SETTINGS_ROLES) {
-            return canManageRoles;
-          }
-          if (child.key === ROUTES.SETTINGS_SYSTEM) {
-            return canViewSystemSettings;
-          }
-
-          if (child.key === ROUTES.SETTINGS_DISTRIBUTORS) {
-            return canViewDistributors;
-          }
-
-          if (child.key === ROUTES.SETTINGS_LOGS) {
-            return canViewUserLogs;
-          }
-
+    return endUserMenu
+      .filter((item) => {
+        if (typeof item === "string") {
           return true;
-        }),
-      };
-    });
+        }
+
+        if (item.key === ROUTES.REPORTS) {
+          return canViewReports;
+        }
+
+        return true;
+      })
+      .map((item) => {
+        if (
+          typeof item === "string" ||
+          item.key !== ROUTES.SETTINGS ||
+          !item.children
+        ) {
+          return item;
+        }
+
+        return {
+          ...item,
+          children: item.children.filter((child) => {
+            if (child.key === ROUTES.SETTINGS_CATEGORIES) {
+              return canViewCategories;
+            }
+
+            if (child.key === ROUTES.SETTINGS_ROLES) {
+              return canManageRoles;
+            }
+            if (child.key === ROUTES.SETTINGS_SYSTEM) {
+              return canViewSystemSettings;
+            }
+
+            if (child.key === ROUTES.SETTINGS_DISTRIBUTORS) {
+              return canViewDistributors;
+            }
+
+            if (child.key === ROUTES.SETTINGS_LOGS) {
+              return canViewUserLogs;
+            }
+
+            return true;
+          }),
+        };
+      });
   }, [
     isSystemUser,
     canViewCategories,
@@ -134,6 +153,7 @@ function MainLayoutContent({
     canViewDistributors,
     canViewSystemSettings,
     canViewUserLogs,
+    canViewReports,
   ]);
 
   if (isDistributorsPage && !canViewDistributors) {

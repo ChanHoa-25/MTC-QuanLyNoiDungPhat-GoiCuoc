@@ -1,0 +1,97 @@
+.report-metric-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 68px;
+  height: 200px;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: #ffffff;
+  background: linear-gradient(115deg, #ffaaa8, #ff898e);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(255, 91, 96, 0.3);
+  text-align: center;
+}
+
+.report-metric-card[data-tone="yellow"] {
+  background: linear-gradient(115deg, #fff1a9, #aab33d);
+  box-shadow: 0 8px 20px rgba(165, 160, 72, 0.22);
+}
+
+.report-metric-card__value {
+  position: relative;
+  display: grid;
+  grid-row: 1;
+  place-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  font-size: clamp(40px, 5vw, 76px);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.report-metric-card__amount {
+  position: relative;
+  z-index: 1;
+  color: #ffffff;
+}
+
+.report-metric-card__icon {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  display: inline-flex;
+  color: rgba(255, 255, 255, 0.24);
+  filter: drop-shadow(0 5px 5px rgba(168, 70, 70, 0.12));
+}
+
+.report-metric-card__icon > svg {
+  width: 82px;
+  height: 82px;
+  stroke-width: 1.8;
+}
+
+.report-metric-card__label {
+  display: grid;
+  grid-row: 2;
+  place-items: center;
+  padding: 8px 12px;
+  color: #ffffff;
+  background: rgba(255, 205, 207, 0.3);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 22px;
+  text-shadow: 0 2px 3px rgba(100, 40, 40, 0.2);
+}
+
+.report-metric-card[data-tone="yellow"] .report-metric-card__label {
+  color: #333600;
+  text-shadow: none;
+}
+
+@media (max-width: 768px) {
+  .report-metric-card {
+    grid-template-rows: minmax(0, 1fr) 56px;
+    height: 148px;
+  }
+
+  .report-metric-card__value {
+    font-size: clamp(32px, 7vw, 52px);
+  }
+
+  .report-metric-card__icon {
+    top: 10px;
+    left: 12px;
+  }
+
+  .report-metric-card__icon > svg {
+    width: 52px;
+    height: 52px;
+  }
+
+  .report-metric-card__label {
+    font-size: 14px;
+    line-height: 19px;
+  }
+}

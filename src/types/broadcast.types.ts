@@ -26,6 +26,8 @@ export interface BroadcastListResponseDto {
   priority: number;
   status: string;
   contentType: string;
+  playMode?: BroadcastPlayMode | null;
+  broadcastForm?: BroadcastForm | null;
   organizationId: string;
   facilityId: string;
   facilityName: string | null;
@@ -50,6 +52,7 @@ export interface BroadcastTimeSlotDto {
   startTime: string;
   endTime: string;
   durationSeconds?: number;
+  repeatCount?: number;
 }
 
 export interface BroadcastDeviceDto {
@@ -85,6 +88,8 @@ export interface BroadcastDetailResponseDto {
   status: string;
   rejectionReason: string | null;
   contentType: string;
+  playMode?: BroadcastPlayMode | null;
+  broadcastForm?: BroadcastForm | null;
   mediaId: string | null;
   mediaName: string | null;
   playlistId: string | null;
@@ -112,42 +117,46 @@ export interface CreateBroadcastTimeSlotDto {
   startTime: string;
   endTime: string;
   durationSeconds?: number;
+  repeatCount?: number;
 }
 
 export interface CreateBroadcastScheduleDto {
   startDate: string;
   endDate: string;
-  repeatType: string;
-  repeatDays?: string;
+  repeatType?: string | null;
+  repeatDays?: string | null;
+  overwrite?: boolean;
   timeSlots: CreateBroadcastTimeSlotDto[];
   deviceIds?: string[];
 }
 
 export interface CreateBroadcastDto {
-  broadcastCode?: string;
+  broadcastCode?: string | null;
   broadcastName: string;
-  description?: string;
-  broadcastType?: string;
+  description?: string | null;
+  broadcastType?: string | null;
   priority?: number;
   contentType: string;
   mediaId?: string | null;
   playlistId?: string | null;
   organizationId: string;
   facilityId: string;
+  playMode?: BroadcastPlayMode | null;
   overwrite?: boolean;
   schedules?: CreateBroadcastScheduleDto[];
+  createdBy?: string | null;
 }
-
 export interface UpdateBroadcastDto {
   broadcastName: string;
-  description?: string;
-  broadcastType?: string;
+  description?: string | null;
+  broadcastType?: string | null;
   priority?: number;
+  playMode?: BroadcastPlayMode | null;
   contentType: string;
   mediaId?: string | null;
   playlistId?: string | null;
+  schedules?: CreateBroadcastScheduleDto[];
 }
-
 export interface ApproveBroadcastDto {
   approvedBy?: string;
   overwrite?: boolean;
@@ -206,14 +215,40 @@ export interface GetBroadcastListParams {
   facilityId?: string;
   organizationId?: string;
   status?: string;
+  broadcastType?: string;
   search?: string;
   pageIndex?: number;
   pageSize?: number;
   requestingFacilityId?: string;
+  deviceId?: string;
+  startDateFrom?: string;
+  startDateTo?: string;
+  fromDate?: string;
+  toDate?: string;
+  broadcastForm?: BroadcastForm;
+}
+export interface UpdateBroadcastScheduleDto {
+  startDate?: string;
+  endDate?: string;
+  repeatType?: string | null;
+  repeatDays?: string | null;
+  overwrite?: boolean;
+  timeSlots?: CreateBroadcastTimeSlotDto[];
+  deviceIds?: string[];
 }
 
-export type BroadcastListApiResponse = ApiResponse<PagedResult<BroadcastListResponseDto>>;
-export type BroadcastDetailApiResponse = ApiResponse<BroadcastDetailResponseDto>;
+export type BroadcastPlayMode =
+  | "Phát theo lịch"
+  | "Phát ngay sau khi phê duyệt";
+
+export type BroadcastForm = "Bản tin nhanh" | "Bản tin tiêu chuẩn";
+
+export type BroadcastContentType = "File" | "Playlist";
+export type BroadcastListApiResponse = ApiResponse<
+  PagedResult<BroadcastListResponseDto>
+>;
+export type BroadcastDetailApiResponse =
+  ApiResponse<BroadcastDetailResponseDto>;
 export type ConflictCheckApiResponse = ApiResponse<ConflictCheckResultDto>;
 
 // Helper functions for mapping between Backend DTOs and Frontend models
@@ -245,7 +280,10 @@ export function mapStatusToUi(backendStatus?: string | null): {
   }
 }
 
-export function mapBroadcastTypeToUi(type?: string | null, priority?: number | null): BroadcastType {
+export function mapBroadcastTypeToUi(
+  type?: string | null,
+  priority?: number | null,
+): BroadcastType {
   if (type === "Khẩn cấp" || priority === 1) return "priority";
   return "normal";
 }
@@ -264,7 +302,9 @@ export function mapRepeatTypeToUi(repeat?: string | null): RepeatType {
   }
 }
 
-export function mapDtoToBroadcastItem(dto: BroadcastListResponseDto): BroadcastItem {
+export function mapDtoToBroadcastItem(
+  dto: BroadcastListResponseDto,
+): BroadcastItem {
   const { approvalStatus, broadcastStatus } = mapStatusToUi(dto.status);
   return {
     id: dto.id,
@@ -292,7 +332,9 @@ export function mapDtoToBroadcastItem(dto: BroadcastListResponseDto): BroadcastI
   };
 }
 
-export function mapDetailDtoToBroadcastItem(dto: BroadcastDetailResponseDto): BroadcastItem {
+export function mapDetailDtoToBroadcastItem(
+  dto: BroadcastDetailResponseDto,
+): BroadcastItem {
   const { approvalStatus, broadcastStatus } = mapStatusToUi(dto.status);
   const firstSchedule = dto.schedules?.[0];
   const firstSlot = firstSchedule?.timeSlots?.[0];
@@ -304,8 +346,14 @@ export function mapDetailDtoToBroadcastItem(dto: BroadcastDetailResponseDto): Br
     type: mapBroadcastTypeToUi(dto.broadcastType, dto.priority),
     approvalStatus,
     broadcastStatus,
-    repeatType: firstSchedule ? mapRepeatTypeToUi(firstSchedule.repeatType) : "none",
-    startDate: firstSchedule?.startDate ? firstSchedule.startDate.slice(0, 10) : (dto.createdAt ? dto.createdAt.slice(0, 10) : ""),
+    repeatType: firstSchedule
+      ? mapRepeatTypeToUi(firstSchedule.repeatType)
+      : "none",
+    startDate: firstSchedule?.startDate
+      ? firstSchedule.startDate.slice(0, 10)
+      : dto.createdAt
+        ? dto.createdAt.slice(0, 10)
+        : "",
     endDate: firstSchedule?.endDate ? firstSchedule.endDate.slice(0, 10) : "",
     startTime: firstSlot?.startTime ? firstSlot.startTime.slice(0, 5) : "",
     endTime: firstSlot?.endTime ? firstSlot.endTime.slice(0, 5) : "",
@@ -315,17 +363,19 @@ export function mapDetailDtoToBroadcastItem(dto: BroadcastDetailResponseDto): Br
     sourceType: dto.contentType,
     sourceName: dto.mediaName || dto.playlistName || undefined,
     rejectReason: dto.rejectionReason || undefined,
-    devices: firstSchedule?.devices?.map((d) => ({
-      id: d.deviceId,
-      name: d.deviceName || d.deviceCode || "Thiết bị",
-      facility: dto.facilityName || "",
-      address: d.deviceStatus || "",
-    })) || [],
-    timeSlots: firstSchedule?.timeSlots?.map((t) => ({
-      startTime: t.startTime ? t.startTime.slice(0, 5) : "",
-      endTime: t.endTime ? t.endTime.slice(0, 5) : "",
-      times: 1,
-    })) || [],
+    devices:
+      firstSchedule?.devices?.map((d) => ({
+        id: d.deviceId,
+        name: d.deviceName || d.deviceCode || "Thiết bị",
+        facility: dto.facilityName || "",
+        address: d.deviceStatus || "",
+      })) || [],
+    timeSlots:
+      firstSchedule?.timeSlots?.map((t) => ({
+        startTime: t.startTime ? t.startTime.slice(0, 5) : "",
+        endTime: t.endTime ? t.endTime.slice(0, 5) : "",
+        times: 1,
+      })) || [],
     canEdit: dto.canEdit,
     canDelete: dto.canDelete,
     canApprove: dto.canApprove,

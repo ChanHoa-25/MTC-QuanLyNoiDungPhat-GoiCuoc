@@ -77,6 +77,22 @@ const breadcrumbs: Record<string, BreadcrumbConfig> = {
     icon: <ChartLine className="breadcrumb-icon" />,
   },
 
+  [ROUTES.REPORTS_FACILITIES]: {
+    label: "Báo cáo tình hình quản lý cơ sở",
+  },
+
+  [ROUTES.REPORTS_SOURCE_OVERVIEW]: {
+    label: "Báo cáo nguồn tin",
+  },
+
+  [ROUTES.REPORTS_DEVICE_OVERVIEW]: {
+    label: "Báo cáo thiết bị",
+  },
+
+  [ROUTES.REPORTS_BROADCAST_OVERVIEW]: {
+    label: "Báo cáo bản tin",
+  },
+
   [ROUTES.SETTINGS]: {
     label: "Cài đặt hệ thống",
     icon: <Settings className="breadcrumb-icon" />,
@@ -96,10 +112,6 @@ const breadcrumbs: Record<string, BreadcrumbConfig> = {
 
   [ROUTES.SETTINGS_LOGS]: {
     label: "Nhật ký người dùng",
-  },
-
-  [ROUTES.SETTINGS_NEWS_MODE]: {
-    label: "Chế độ tạo bản tin",
   },
 
   [ROUTES.SETTINGS_SYSTEM]: {
@@ -183,6 +195,9 @@ function AppBreadcrumb() {
   const isPackageRoute =
     isSystemUser && segments[0] === SYSTEM_ROUTES.PACKAGES.replace(/^\//, "");
 
+  const isSourceReportDetail =
+    !isSystemUser && pathname.startsWith(`${ROUTES.REPORTS_SOURCE_OVERVIEW}/`);
+
   const items = segments.flatMap((segment, index) => {
     if (customItems) {
       return [];
@@ -191,6 +206,7 @@ function AppBreadcrumb() {
     const path = `/${segments.slice(0, index + 1).join("/")}`;
 
     const isLast = index === segments.length - 1;
+    if (isSourceReportDetail && index === 2 && !isLast) return [];
 
     // Lựa chọn cấu hình Breadcrumb theo phân hệ
     const config = isSystemUser
@@ -212,7 +228,9 @@ function AppBreadcrumb() {
       }
     }
 
-    let label = config?.label ?? segment;
+    let label = isSourceReportDetail && isLast
+      ? "Chi tiết"
+      : config?.label ?? segment;
 
     if (isFacilityDetail) {
       label = "Thông tin chi tiết";
