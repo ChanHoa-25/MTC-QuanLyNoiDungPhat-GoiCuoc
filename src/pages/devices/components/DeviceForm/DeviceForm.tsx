@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Form, message } from "antd";
 
@@ -10,8 +10,11 @@ import AppButton from "../../../../components/common/AppButton";
 
 import { ROUTES } from "../../../../constants/route.constants";
 import { useDevices } from "../../../../contexts/DeviceContext";
+import { useFacility } from "../../../../contexts/FacilityContext";
 
-import { facilitiesMock } from "../../../facilities/data/facilities.mock";
+import deviceVendorApi from "../../../../api/deviceVendorApi";
+import type { DeviceVendor } from "../../../../types/deviceVendor.types";
+
 import {
   findFacilityById,
   flattenFacilities,
@@ -36,54 +39,89 @@ interface DeviceFormValues {
   description?: string;
 }
 
-// Danh sách nhà cung cấp
-const supplierOptions = [
-  {
-    label: "Alta",
-    value: "Alta Software",
-  },
-  {
-    label: "MOBIFONE",
-    value: "MOBIFONE",
-  },
-];
-
-// Danh sách trạng thái hoạt động
 const statusOptions = [
-  {
-    label: "Đang hoạt động",
-    value: "active",
-  },
-  {
-    label: "Ngưng hoạt động",
-    value: "inactive",
-  },
+  { label: "Đang hoạt động", value: "active" },
+  { label: "Ngưng hoạt động", value: "inactive" },
 ];
 
-// Danh sách cơ sở quản lý
-const facilityOptions = flattenFacilities(facilitiesMock).map((facility) => ({
-  label: facility.facilityName,
-  value: facility.id,
-}));
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Không thể lưu thiết bị.";
+}
 
 function DeviceForm({ mode }: DeviceFormProps) {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
-
   const [form] = Form.useForm<DeviceFormValues>();
 
   const isEdit = mode === "edit";
 
-  // Lấy dữ liệu và các hàm CRUD từ DeviceContext
-  const { devices, getDeviceById, addDevice, updateDevice } = useDevices();
+  const {
+    devices,
+    loading: devicesLoading,
+    error: devicesError,
+    getDeviceById,
+    addDevice,
+    updateDevice,
+  } = useDevices();
 
-  // Lấy thông tin thiết bị cần chỉnh sửa
+  const {
+    organizationId,
+    facilities,
+    loading: facilitiesLoading,
+    error: facilitiesError,
+  } = useFacility();
+
+  const [vendors, setVendors] = useState<DeviceVendor[]>([]);
+  const [vendorsLoading, setVendorsLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [vendorError, setVendorError] = useState<string | null>(null);
+
   const device = isEdit && id ? getDeviceById(id) : undefined;
 
-  // Đổ dữ liệu vào form khi chỉnh sửa
-  useEffect(() => {
-    form.resetFields();
+  const facilityOptions = useMemo(
+    () =>
+      flattenFacilities(facilities).map((facility) => ({
+        label: facility.facilityName,
+        value: facility.id,
+      })),
+    [facilities],
+  );
 
+  const supplierOptions = useMemo(
+    () =>
+      vendors.map((vendor) => ({
+        label: vendor.vendorName,
+        value: vendor.vendorName,
+      })),
+    [vendors],
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    setVendorsLoading(true);
+    setVendorError(null);
+
+    deviceVendorApi
+      .getAll(organizationId ? { organizationId } : undefined)
+      .then((items) => {
+        if (active) setVendors(items);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setVendorError(getErrorMessage(error));
+        }
+      })
+      .finally(() => {
+        if (active) setVendorsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [organizationId]);
+
+  useEffect(() => {
     if (isEdit && device) {
       form.setFieldsValue({
         name: device.name,
@@ -98,7 +136,16 @@ function DeviceForm({ mode }: DeviceFormProps) {
     }
   }, [isEdit, device, form]);
 
-  // Hủy thao tác
+  useEffect(() => {
+    if (isEdit || vendors.length === 0) return;
+    if (form.getFieldValue("supplier")) return;
+
+    const defaultVendor =
+      vendors.find((vendor) => vendor.isDefault) ?? vendors[0];
+
+    form.setFieldValue("supplier", defaultVendor.vendorName);
+  }, [form, isEdit, vendors]);
+
   const handleCancel = () => {
     if (isEdit && id) {
       navigate(`${ROUTES.DEVICES}/${id}`);
@@ -107,12 +154,32 @@ function DeviceForm({ mode }: DeviceFormProps) {
     }
   };
 
-  // Lưu thông tin thiết bị
-  const handleSubmit = (values: DeviceFormValues) => {
+  const handleSubmit = async (values: DeviceFormValues) => {
+    if (saving) return;
+
+    if (devicesLoading || facilitiesLoading || vendorsLoading) {
+      message.info("Đang tải dữ liệu, vui lòng thử lại sau.");
+      return;
+    }
+
+    if (devicesError) {
+      message.error(devicesError);
+      return;
+    }
+
+    if (facilitiesError) {
+      message.error(facilitiesError);
+      return;
+    }
+
+    if (vendorError) {
+      message.error(vendorError);
+      return;
+    }
+
     const name = values.name.trim();
     const code = values.code.trim();
 
-    // Kiểm tra mã định danh trùng
     const isDuplicate = devices.some(
       (item) =>
         item.code.trim().toLowerCase() === code.toLowerCase() &&
@@ -129,72 +196,83 @@ function DeviceForm({ mode }: DeviceFormProps) {
       return;
     }
 
-    // Kiểm tra cơ sở quản lý
-    const facility = findFacilityById(facilitiesMock, values.facilityId);
+    const facility = findFacilityById(facilities, values.facilityId);
 
     if (!facility) {
-      message.error("Cơ sở quản lý không hợp lệ");
+      message.error("Cơ sở quản lý không hợp lệ.");
       return;
     }
 
-    if (isEdit) {
-      // Kiểm tra thiết bị cần chỉnh sửa
-      if (!id || !device) {
-        message.error("Không tìm thấy thiết bị");
-        return;
-      }
+    const vendor = vendors.find((item) => item.vendorName === values.supplier);
 
-      // Cập nhật thiết bị qua DeviceContext
-      updateDevice(id, {
-        name,
-        code,
-        facilityId: facility.id,
-        facilityName: facility.facilityName,
-        supplier: values.supplier,
-        status: values.status,
-        simSerial: values.simSerial?.trim() ?? "",
-        simPhone: values.simPhone?.trim() ?? "",
-        description: values.description?.trim() ?? "",
-      });
-
-      message.success("Cập nhật thiết bị thành công!");
-    } else {
-      // Tạo thiết bị mới
-      const newDevice: Device = {
-        id: crypto.randomUUID(),
-        name,
-        code,
-
-        facilityId: facility.id,
-        facilityName: facility.facilityName,
-
-        supplier: values.supplier,
-        status: values.status,
-
-        simSerial: values.simSerial?.trim() ?? "",
-        simPhone: values.simPhone?.trim() ?? "",
-        description: values.description?.trim() ?? "",
-
-        location: "",
-        connection: "offline",
-        broadcast: "stopped",
-
-        longitude: "",
-        latitude: "",
-        supplierPhone: "",
-      };
-
-      // Thêm thiết bị qua DeviceContext
-      addDevice(newDevice);
-
-      message.success("Thêm thiết bị thành công!");
+    if (!vendor) {
+      message.error("Vui lòng chọn nhà cung cấp hợp lệ.");
+      return;
     }
 
-    // Quay về danh sách thiết bị
-    navigate(ROUTES.DEVICES);
+    setSaving(true);
+
+    try {
+      if (isEdit) {
+        if (!id || !device) {
+          throw new Error("Không tìm thấy thiết bị cần chỉnh sửa.");
+        }
+
+        await updateDevice(id, {
+          name,
+          code,
+          facilityId: facility.id,
+          facilityName: facility.facilityName,
+          supplier: vendor.vendorName,
+          supplierPhone: vendor.contactPhone ?? "",
+          status: values.status,
+          simSerial: values.simSerial?.trim() ?? "",
+          simPhone: values.simPhone?.trim() ?? "",
+          description: values.description?.trim() ?? "",
+        });
+
+        message.success("Cập nhật thiết bị thành công.");
+      } else {
+        const newDevice: Device = {
+          id: crypto.randomUUID(),
+          name,
+          code,
+          facilityId: facility.id,
+          facilityName: facility.facilityName,
+          supplier: vendor.vendorName,
+          supplierPhone: vendor.contactPhone ?? "",
+          status: values.status,
+          simSerial: values.simSerial?.trim() ?? "",
+          simPhone: values.simPhone?.trim() ?? "",
+          description: values.description?.trim() ?? "",
+          location: "",
+          connection: "offline",
+          broadcast: "stopped",
+          longitude: "",
+          latitude: "",
+          volume: 50,
+        };
+
+        await addDevice(newDevice);
+        message.success("Thêm thiết bị thành công.");
+      }
+
+      navigate(ROUTES.DEVICES);
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  // Kiểm tra thiết bị có tồn tại không
+  if (isEdit && !device && devicesLoading) {
+    return (
+      <div className="device-form-page">
+        <h2>Đang tải thiết bị...</h2>
+      </div>
+    );
+  }
+
   if (isEdit && !device) {
     return (
       <div className="device-form-page">
@@ -212,7 +290,6 @@ function DeviceForm({ mode }: DeviceFormProps) {
 
   return (
     <div className="device-form-page">
-      {/* Tiêu đề */}
       <h2 className="device-form-page__title">
         {isEdit ? "Chỉnh sửa thiết bị" : "Thêm thiết bị"}
       </h2>
@@ -222,16 +299,11 @@ function DeviceForm({ mode }: DeviceFormProps) {
         layout="vertical"
         columns={1}
         gap={24}
-        initialValues={{
-          supplier: "Alta Software",
-          status: "active",
-        }}
+        initialValues={{ status: "active" }}
         onFinish={handleSubmit}
         className="device-form-page__form">
         <div className="device-form-page__fields">
-          {/* Cột bên trái */}
           <div className="device-form-page__column">
-            {/* Tên thiết bị */}
             <Form.Item
               label="Tên thiết bị"
               name="name"
@@ -249,7 +321,6 @@ function DeviceForm({ mode }: DeviceFormProps) {
               />
             </Form.Item>
 
-            {/* Mã định danh thiết bị */}
             <Form.Item
               label="Mã định danh thiết bị"
               name="code"
@@ -267,7 +338,6 @@ function DeviceForm({ mode }: DeviceFormProps) {
               />
             </Form.Item>
 
-            {/* Số Seri SIM */}
             <Form.Item label="Số Seri SIM" name="simSerial">
               <AppInput
                 width="100%"
@@ -276,7 +346,6 @@ function DeviceForm({ mode }: DeviceFormProps) {
               />
             </Form.Item>
 
-            {/* Số thuê bao SIM */}
             <Form.Item label="Số thuê bao SIM" name="simPhone">
               <AppInput
                 width="100%"
@@ -286,9 +355,7 @@ function DeviceForm({ mode }: DeviceFormProps) {
             </Form.Item>
           </div>
 
-          {/* Cột bên phải */}
           <div className="device-form-page__column">
-            {/* Cơ sở quản lý */}
             <Form.Item
               label="Cơ sở quản lý"
               name="facilityId"
@@ -305,7 +372,6 @@ function DeviceForm({ mode }: DeviceFormProps) {
               />
             </Form.Item>
 
-            {/* Nhà cung cấp */}
             <Form.Item
               label="Nhà cung cấp"
               name="supplier"
@@ -322,7 +388,6 @@ function DeviceForm({ mode }: DeviceFormProps) {
               />
             </Form.Item>
 
-            {/* Trạng thái hoạt động */}
             <Form.Item
               label="Trạng thái hoạt động"
               name="status"
@@ -339,14 +404,12 @@ function DeviceForm({ mode }: DeviceFormProps) {
               />
             </Form.Item>
 
-            {/* Mô tả */}
             <Form.Item label="Mô tả" name="description">
               <AppTextArea width="100%" height={116} placeholder="Nhập mô tả" />
             </Form.Item>
           </div>
         </div>
 
-        {/* Nút thao tác */}
         <div className="device-form-page__actions">
           <AppButton
             variant="outline"
@@ -356,7 +419,11 @@ function DeviceForm({ mode }: DeviceFormProps) {
             Hủy
           </AppButton>
 
-          <AppButton variant="primary" width={136} htmlType="submit">
+          <AppButton
+            variant="primary"
+            width={136}
+            htmlType="submit"
+            loading={saving}>
             Lưu
           </AppButton>
         </div>

@@ -18,6 +18,7 @@ import { useFacilityContext } from "../../contexts/FacilityContext";
 import { useAuth } from "../../contexts/AuthContext";
 
 import { getBroadcastBreadcrumbs } from "../../config/breadcrumbs/broadcastBreadcrumb";
+import { getDeviceBreadcrumbs } from "../../config/breadcrumbs/deviceBreadcrumb";
 import { getDashboardBreadcrumbs } from "../../config/breadcrumbs/dashboardBreadcrumb";
 import { getFacilityBreadcrumbs } from "../../config/breadcrumbs/facilityBreadcrumb";
 import { getSourceBreadcrumbs } from "../../config/breadcrumbs/sourceBreadcrumb";
@@ -182,7 +183,8 @@ function AppBreadcrumb() {
       getOrganizationBreadcrumbs(pathname, searchParams) ??
       getNotificationBreadcrumbs(pathname) ??
       getSystemReportBreadcrumbs(pathname))
-    : (getSettingsBreadcrumbs(pathname) ??
+    : (getDeviceBreadcrumbs(pathname) ??
+      getSettingsBreadcrumbs(pathname) ??
       getDashboardBreadcrumbs(pathname) ??
       getFacilityBreadcrumbs(pathname, selectedFacility?.facilityName) ??
       getSourceBreadcrumbs(pathname) ??

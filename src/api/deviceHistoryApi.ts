@@ -42,7 +42,15 @@ export const deviceHistoryApi = {
   },
 
   deletePlayHistory: async (id: string): Promise<void> => {
-    await axiosInstance.delete(`/device-play-histories/${encodeURIComponent(id)}`);
+    const response = await axiosInstance.delete<ApiResponse<unknown>>(
+      `/device-play-histories/${encodeURIComponent(id)}`,
+    );
+
+    if (response.data && !response.data.success) {
+      throw new Error(
+        response.data.message || "Không thể xóa lịch sử phát bản tin.",
+      );
+    }
   },
 };
 

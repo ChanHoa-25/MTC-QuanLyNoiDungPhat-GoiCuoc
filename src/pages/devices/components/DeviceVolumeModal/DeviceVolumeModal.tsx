@@ -10,6 +10,7 @@ import "./DeviceVolumeModal.css";
 interface DeviceVolumeModalProps {
   open: boolean;
   initialVolume?: number;
+  confirmLoading?: boolean;
   onCancel: () => void;
   onConfirm: (volume: number) => void;
 }
@@ -24,6 +25,7 @@ function normalizeVolume(value: number): number {
 function DeviceVolumeModal({
   open,
   initialVolume = 0,
+  confirmLoading = false,
   onCancel,
   onConfirm,
 }: DeviceVolumeModalProps) {
@@ -95,6 +97,7 @@ function DeviceVolumeModal({
           <button
             type="button"
             className="device-volume-modal__mute"
+            disabled={confirmLoading}
             onClick={handleToggleMute}
             aria-label={volume === 0 ? "Bật âm lượng" : "Tắt âm lượng"}
             aria-pressed={volume === 0}>
@@ -106,6 +109,7 @@ function DeviceVolumeModal({
             max={100}
             step={1}
             value={volume}
+            disabled={confirmLoading}
             onChange={handleVolumeChange}
             tooltip={{
               formatter: (value) => `${value ?? 0}%`,
@@ -118,11 +122,20 @@ function DeviceVolumeModal({
 
         {/* Nút thao tác */}
         <div className="device-volume-modal__actions">
-          <AppButton variant="outline" width={120} onClick={onCancel}>
+          <AppButton
+            variant="outline"
+            width={120}
+            disabled={confirmLoading}
+            onClick={onCancel}>
             Hủy
           </AppButton>
 
-          <AppButton variant="primary" width={120} onClick={handleConfirm}>
+          <AppButton
+            variant="primary"
+            width={120}
+            loading={confirmLoading}
+            disabled={confirmLoading}
+            onClick={handleConfirm}>
             Xác nhận
           </AppButton>
         </div>

@@ -1,3 +1,4 @@
+import type { DeviceResponse } from "../../../types/device.types";
 export type DeviceStatus = "active" | "inactive";
 export type ConnectionStatus = "online" | "offline";
 export type BroadcastStatus = "playing" | "stopped";
@@ -23,4 +24,6 @@ export interface Device {
   simSerial?: string;
   supplierPhone?: string;
   description?: string;
+  apiSnapshot?: DeviceResponse;
+  volume?: number;
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Key } from "react";
 
 import { Form, message } from "antd";
@@ -12,7 +12,6 @@ import {
   Volume2,
   SquarePen,
   Info,
-  Crosshair,
 } from "lucide-react";
 
 import { ROUTES } from "../../constants/route.constants";
@@ -27,10 +26,12 @@ import AppStatusTag from "../../components/common/AppStatusTag";
 import AppConfirmModal from "../../components/common/AppConfirmModal";
 
 import { useDevices } from "../../contexts/DeviceContext";
+import { usePermission } from "../../contexts/PermissionContext";
+import { useFacility } from "../../contexts/FacilityContext";
+import deviceCommandApi from "../../api/deviceCommandApi";
 
 import DeviceVolumeModal from "./components/DeviceVolumeModal";
 
-import { facilitiesMock } from "../facilities/data/facilities.mock";
 import {
   flattenFacilities,
   getFacilityDescendantIds,
@@ -49,44 +50,74 @@ interface DeviceFilters {
 
 const PAGE_SIZE = 10;
 
-const facilityOptions = flattenFacilities(facilitiesMock).map((facility) => ({
-  label: facility.facilityName,
-  value: facility.id,
-}));
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function chunkIds(ids: string[], size = 100): string[][] {
+  const chunks: string[][] = [];
+  for (let index = 0; index < ids.length; index += size) {
+    chunks.push(ids.slice(index, index + size));
+  }
+  return chunks;
+}
+
+function countNotSent(results: { sentRealtime: boolean }[]): number {
+  return results.filter((result) => !result.sentRealtime).length;
+}
 
 function DevicesPage() {
   const [form] = Form.useForm();
   const navigate = useNavigate();
 
-  // Dữ liệu thiết bị dùng chung
-  const { devices, deleteDevices } = useDevices();
+  const {
+    devices,
+    deleteDevices,
+    loading: devicesLoading,
+    error: devicesError,
+  } = useDevices();
+  const { facilities } = useFacility();
+  const { hasPermission } = usePermission();
+  const canManageDevices = hasPermission("DEVICE_MANAGE");
+  const canControlDevices = hasPermission("DEVICE_CONTROL");
 
-  // Tìm kiếm và lọc
+  const facilityOptions = useMemo(
+    () =>
+      flattenFacilities(facilities).map((facility) => ({
+        label: facility.facilityName,
+        value: facility.id,
+      })),
+    [facilities],
+  );
+
   const [keyword, setKeyword] = useState("");
   const [filters, setFilters] = useState<DeviceFilters>({});
 
-  // Chọn thiết bị và phân trang
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Trạng thái popup
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [restartOpen, setRestartOpen] = useState(false);
+  const [restartTargetIds, setRestartTargetIds] = useState<string[] | null>(null);
   const [volumeOpen, setVolumeOpen] = useState(false);
 
-  // Âm lượng hiện tại (mock)
-  const [volume, setVolume] = useState(0);
+  const [volume, setVolume] = useState(50);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [restartLoading, setRestartLoading] = useState(false);
+  const [volumeLoading, setVolumeLoading] = useState(false);
 
-  // Lấy cơ sở được chọn và toàn bộ cơ sở con
+  useEffect(() => {
+    if (devicesError) message.error(devicesError);
+  }, [devicesError]);
+
   const selectedFacilityIds = useMemo(() => {
     if (!filters.facilityId) return null;
 
     return new Set(
-      getFacilityDescendantIds(facilitiesMock, filters.facilityId),
+      getFacilityDescendantIds(facilities, filters.facilityId),
     );
-  }, [filters.facilityId]);
+  }, [facilities, filters.facilityId]);
 
-  // Lọc và tìm kiếm thiết bị
   const filteredDevices = useMemo(() => {
     const search = keyword.trim().toLowerCase();
 
@@ -122,7 +153,6 @@ function DevicesPage() {
     });
   }, [devices, keyword, filters, selectedFacilityIds]);
 
-  // Cập nhật bộ lọc
   const updateFilters = (values: Record<string, unknown>) => {
     const nextFilters: DeviceFilters = {};
 
@@ -147,55 +177,111 @@ function DevicesPage() {
     setSelectedRowKeys([]);
   };
 
-  // Thông báo cho chức năng chưa triển khai
-  const handleAction = (action: string) => {
-    message.info(`Chức năng ${action} sẽ được triển khai sau.`);
-  };
-
-  // Xóa các thiết bị được chọn
-  const handleDeleteDevices = () => {
-    if (selectedRowKeys.length === 0) {
+  const handleDeleteDevices = async () => {
+    if (selectedRowKeys.length === 0 || deleteLoading) {
       setDeleteOpen(false);
       return;
     }
 
-    const selectedIds = selectedRowKeys.map(String);
+    setDeleteLoading(true);
 
-    // Xóa thông qua DeviceContext
-    deleteDevices(selectedIds);
+    try {
+      await deleteDevices(selectedRowKeys.map(String));
 
-    setSelectedRowKeys([]);
-    setCurrentPage(1);
-    setDeleteOpen(false);
-
-    message.success("Xóa thiết bị thành công (mô phỏng)");
+      setSelectedRowKeys([]);
+      setCurrentPage(1);
+      setDeleteOpen(false);
+      message.success("Xóa thiết bị thành công.");
+    } catch (error) {
+      setSelectedRowKeys([]);
+      setCurrentPage(1);
+      setDeleteOpen(false);
+      message.error(getErrorMessage(error, "Không thể xóa thiết bị."));
+    } finally {
+      setDeleteLoading(false);
+    }
   };
 
-  // Xác nhận khởi động lại thiết bị
-  const handleRestartDevices = () => {
-    if (selectedRowKeys.length === 0) {
+  const handleRestartDevices = async () => {
+    const deviceIds = restartTargetIds ?? selectedRowKeys.map(String);
+
+    if (deviceIds.length === 0 || restartLoading) {
       setRestartOpen(false);
       return;
     }
 
-    // TODO: Gọi API khởi động lại thiết bị
-    setRestartOpen(false);
+    setRestartLoading(true);
 
-    message.info("Đã xác nhận yêu cầu khởi động lại thiết bị (mô phỏng)");
+    try {
+      const results: { sentRealtime: boolean }[] = [];
+      if (deviceIds.length === 1) {
+        results.push(await deviceCommandApi.reboot(deviceIds[0]));
+      } else {
+        for (const batch of chunkIds(deviceIds)) {
+          const result = await deviceCommandApi.rebootMany(batch);
+          results.push(...result.results);
+        }
+      }
+      setRestartOpen(false);
+      setRestartTargetIds(null);
+      const notSent = countNotSent(results);
+      if (notSent > 0) {
+        message.warning(
+          `Đã tạo lệnh khởi động lại, nhưng chưa gửi trực tiếp tới ${notSent} thiết bị đang ngoại tuyến.`,
+        );
+      } else {
+        message.success("Đã gửi lệnh khởi động lại thiết bị.");
+      }
+    } catch (error) {
+      message.error(
+        getErrorMessage(error, "Không thể gửi lệnh khởi động lại thiết bị."),
+      );
+    } finally {
+      setRestartLoading(false);
+    }
   };
 
-  // Xác nhận điều chỉnh âm lượng
-  const handleVolumeConfirm = (nextVolume: number) => {
-    if (selectedRowKeys.length === 0) return;
+  const handleVolumeConfirm = async (nextVolume: number) => {
+    if (selectedRowKeys.length === 0 || volumeLoading) return;
 
-    // TODO: Gọi API cập nhật âm lượng thiết bị
-    setVolume(nextVolume);
-    setVolumeOpen(false);
+    setVolumeLoading(true);
 
-    message.info(`Đã lưu mức âm lượng mô phỏng: ${nextVolume}%`);
+    try {
+      const results: { sentRealtime: boolean }[] = [];
+      for (const batch of chunkIds(selectedRowKeys.map(String))) {
+        const result = await deviceCommandApi.setVolumeMany(batch, nextVolume);
+        results.push(...result.results);
+      }
+
+      setVolume(nextVolume);
+      setVolumeOpen(false);
+      const notSent = countNotSent(results);
+      if (notSent > 0) {
+        message.warning(
+          `Đã tạo lệnh âm lượng ${nextVolume}%, nhưng chưa gửi trực tiếp tới ${notSent} thiết bị đang ngoại tuyến.`,
+        );
+      } else {
+        message.success("Đã gửi lệnh điều chỉnh âm lượng thiết bị.");
+      }
+    } catch (error) {
+      message.error(
+        getErrorMessage(error, "Không thể gửi lệnh điều chỉnh âm lượng."),
+      );
+    } finally {
+      setVolumeLoading(false);
+    }
   };
 
-  // Cấu hình các cột bảng
+  const openVolumeModal = () => {
+    const selectedDevices = devices.filter((device) =>
+      selectedRowKeys.map(String).includes(device.id),
+    );
+    setVolume(
+      selectedDevices.length === 1 ? selectedDevices[0].volume ?? 50 : 50,
+    );
+    setVolumeOpen(true);
+  };
+
   const columns: TableColumnsType<Device> = [
     {
       title: "Tên thiết bị",
@@ -270,59 +356,81 @@ function DevicesPage() {
       render: (_, record) => (
         <AppTableActions
           actions={[
-            {
-              key: "edit",
-              icon: <SquarePen />,
-              tooltip: "Chỉnh sửa thiết bị",
-              onClick: () => navigate(`${ROUTES.DEVICES}/${record.id}/edit`),
-            },
+            ...(canManageDevices
+              ? [
+                  {
+                    key: "edit",
+                    icon: <SquarePen />,
+                    tooltip: "Chỉnh sửa thiết bị",
+                    onClick: () =>
+                      navigate(`${ROUTES.DEVICES}/${record.id}/edit`),
+                  },
+                ]
+              : []),
             {
               key: "detail",
               icon: <Info />,
               tooltip: "Thông tin thiết bị",
               onClick: () => navigate(`${ROUTES.DEVICES}/${record.id}`),
             },
-            {
-              key: "control",
-              icon: <Crosshair />,
-              tooltip: "Điều khiển thiết bị",
-              onClick: () => handleAction(`điều khiển ${record.name}`),
-            },
+            ...(canControlDevices
+              ? [
+                  {
+                    key: "control",
+                    icon: <RefreshCw />,
+                    tooltip: "Khởi động lại thiết bị",
+                    onClick: () => {
+                      setRestartTargetIds([record.id]);
+                      setRestartOpen(true);
+                    },
+                  },
+                ]
+              : []),
           ]}
         />
       ),
     },
   ];
 
-  // Thanh công cụ bên phải
   const panelActions = [
-    {
-      key: "add",
-      icon: <Plus />,
-      tooltip: "Thêm thiết bị",
-      onClick: () => navigate(`${ROUTES.DEVICES}/create`),
-    },
-    {
-      key: "delete",
-      icon: <Trash2 />,
-      tooltip: "Xóa thiết bị",
-      disabled: selectedRowKeys.length === 0,
-      onClick: () => setDeleteOpen(true),
-    },
-    {
-      key: "restart",
-      icon: <RefreshCw />,
-      tooltip: "Khởi động lại thiết bị",
-      disabled: selectedRowKeys.length === 0,
-      onClick: () => setRestartOpen(true),
-    },
-    {
-      key: "volume",
-      icon: <Volume2 />,
-      tooltip: "Điều chỉnh âm lượng",
-      disabled: selectedRowKeys.length === 0,
-      onClick: () => setVolumeOpen(true),
-    },
+    ...(canManageDevices
+      ? [
+          {
+            key: "add",
+            icon: <Plus />,
+            tooltip: "Thêm thiết bị",
+            onClick: () => navigate(`${ROUTES.DEVICES}/create`),
+          },
+          {
+            key: "delete",
+            icon: <Trash2 />,
+            tooltip: "Xóa thiết bị",
+            disabled: selectedRowKeys.length === 0 || deleteLoading,
+            onClick: () => setDeleteOpen(true),
+          },
+        ]
+      : []),
+    ...(canControlDevices
+      ? [
+          {
+            key: "restart",
+            icon: <RefreshCw />,
+            tooltip: "Khởi động lại thiết bị",
+            disabled: selectedRowKeys.length === 0 || restartLoading,
+            onClick: () => {
+              setRestartTargetIds(selectedRowKeys.map(String));
+              setRestartOpen(true);
+            },
+          },
+          {
+            key: "volume",
+            icon: <Volume2 />,
+            tooltip: "Điều chỉnh âm lượng",
+            disabled: selectedRowKeys.length === 0 || volumeLoading,
+            onClick: openVolumeModal,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -332,7 +440,6 @@ function DevicesPage() {
           Quản lý thiết bị phát bản tin điện tử
         </h2>
 
-        {/* Bộ lọc và tìm kiếm */}
         <AppFilter
           form={form}
           className="devices-page-filters"
@@ -355,14 +462,8 @@ function DevicesPage() {
                 width="100%"
                 allowClear
                 options={[
-                  {
-                    label: "Đang hoạt động",
-                    value: "active",
-                  },
-                  {
-                    label: "Ngưng hoạt động",
-                    value: "inactive",
-                  },
+                  { label: "Đang hoạt động", value: "active" },
+                  { label: "Ngưng hoạt động", value: "inactive" },
                 ]}
               />
             </Form.Item>
@@ -375,14 +476,8 @@ function DevicesPage() {
                 width="100%"
                 allowClear
                 options={[
-                  {
-                    label: "Đang kết nối",
-                    value: "online",
-                  },
-                  {
-                    label: "Mất kết nối",
-                    value: "offline",
-                  },
+                  { label: "Đang kết nối", value: "online" },
+                  { label: "Mất kết nối", value: "offline" },
                 ]}
               />
             </Form.Item>
@@ -395,14 +490,8 @@ function DevicesPage() {
                 width="100%"
                 allowClear
                 options={[
-                  {
-                    label: "Đang phát bản tin",
-                    value: "playing",
-                  },
-                  {
-                    label: "Dừng phát bản tin",
-                    value: "stopped",
-                  },
+                  { label: "Đang phát bản tin", value: "playing" },
+                  { label: "Dừng phát bản tin", value: "stopped" },
                 ]}
               />
             </Form.Item>
@@ -422,14 +511,15 @@ function DevicesPage() {
           </AppFilterField>
         </AppFilter>
 
-        {/* Bảng danh sách thiết bị */}
         <AppTable<Device>
           className="devices-page-table"
           rowKey="id"
           columns={columns}
           dataSource={filteredDevices}
+          loading={devicesLoading}
           tableLayout="fixed"
-          selectable
+          scroll={{ x: "max-content" }}
+          selectable={canManageDevices || canControlDevices}
           rowSelection={{
             selectedRowKeys,
             columnWidth: 48,
@@ -448,10 +538,8 @@ function DevicesPage() {
         />
       </div>
 
-      {/* Thanh thao tác bên phải */}
       <AppActionPanel className="devices-page-actions" actions={panelActions} />
 
-      {/* Popup xác nhận xóa thiết bị */}
       <AppConfirmModal
         open={deleteOpen}
         type="delete"
@@ -459,26 +547,38 @@ function DevicesPage() {
         description="Các thiết bị được chọn sẽ bị xóa khỏi danh sách."
         confirmText="Tiếp tục"
         cancelText="Hủy"
+        confirmLoading={deleteLoading}
         onConfirm={handleDeleteDevices}
         onCancel={() => setDeleteOpen(false)}
       />
 
-      {/* Popup xác nhận khởi động lại */}
       <AppConfirmModal
         open={restartOpen}
         type="restart"
-        title="Xác nhận khởi động lại thiết bị"
-        description="Các thiết bị được chọn sẽ được khởi động lại."
+        title={
+          (restartTargetIds ?? selectedRowKeys).length === 1
+            ? "Xác nhận khởi động lại thiết bị"
+            : "Xác nhận khởi động lại các thiết bị"
+        }
+        description={
+          (restartTargetIds ?? selectedRowKeys).length === 1
+            ? "Thiết bị đã chọn sẽ được khởi động lại."
+            : "Các thiết bị được chọn sẽ được khởi động lại."
+        }
         confirmText="Tiếp tục"
         cancelText="Hủy"
+        confirmLoading={restartLoading}
         onConfirm={handleRestartDevices}
-        onCancel={() => setRestartOpen(false)}
+        onCancel={() => {
+          setRestartOpen(false);
+          setRestartTargetIds(null);
+        }}
       />
 
-      {/* Popup điều chỉnh âm lượng */}
       <DeviceVolumeModal
         open={volumeOpen}
         initialVolume={volume}
+        confirmLoading={volumeLoading}
         onCancel={() => setVolumeOpen(false)}
         onConfirm={handleVolumeConfirm}
       />

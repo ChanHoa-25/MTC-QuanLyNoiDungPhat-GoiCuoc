@@ -4,13 +4,17 @@ import type { ApiResponse } from "../types/api.types";
 export interface DeviceActivityLogResponse {
   id: string;
   deviceId: string;
-  deviceName?: string | null;
+  deviceCode: string;
+  deviceName: string;
+  userId: string | null;
   actionType: string;
+  actionDetail: string | null;
+  errorCodeRef: string | null;
+  ipAddress: string | null;
   result: string;
-  details?: string | null;
-  performedBy?: string | null;
-  performedByName?: string | null;
+  errorMessage: string | null;
   createdAt: string;
+  updatedAt: string | null;
 }
 
 export interface GetActivityLogsParams {
@@ -19,15 +23,15 @@ export interface GetActivityLogsParams {
   result?: string;
 }
 
-const checkResult = <T>(result: ApiResponse<T>): T => {
+function checkResult<T>(result: ApiResponse<T>): T {
   if (!result.success) {
-    throw new Error(result.message || "Không thể tải nhật ký hoạt động");
+    throw new Error(result.message || "Không thể tải nhật ký hoạt động.");
   }
-  return result.data;
-};
 
-export const activityLogApi = {
-  // Lấy danh sách nhật ký hoạt động
+  return result.data;
+}
+
+const activityLogApi = {
   getLogs: async (
     params?: GetActivityLogsParams,
   ): Promise<DeviceActivityLogResponse[]> => {
@@ -39,4 +43,5 @@ export const activityLogApi = {
   },
 };
 
+export { activityLogApi };
 export default activityLogApi;
