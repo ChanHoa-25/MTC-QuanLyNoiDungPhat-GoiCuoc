@@ -51,6 +51,7 @@ function normalizeMediaType(fileType: string): string {
 
 export function mapPlaylistResponseToFacilityPlaylist(
   response: PlaylistResponse,
+  mediaCategoryById?: ReadonlyMap<string, string>,
 ): FacilityPlaylist {
   const sources: FacilityPlaylistSource[] = [...(response.items || [])]
     .sort((a, b) => a.displayOrder - b.displayOrder)
@@ -67,12 +68,21 @@ export function mapPlaylistResponseToFacilityPlaylist(
       mediaType: normalizeMediaType(item.fileType || ""),
     }));
 
+  const categories = Array.from(
+    new Set(
+      (response.items || [])
+        .map((item) => mediaCategoryById?.get(item.mediaId))
+        .filter((value): value is string => Boolean(value)),
+    ),
+  );
+
   return {
     id: response.id,
     facilityId: response.facilityId,
     name: response.playlistName,
     duration: secondsToDuration(response.totalDurationSeconds || 0),
-    category: "—",
+    category: categories.length > 0 ? categories.join(", ") : "—",
+    categories,
     createdBy: "—",
     createdAt: response.createdAt,
     newsType: "—",
@@ -206,6 +216,7 @@ export function mapMediaListToPlaylistSources(
   items: MediaApiItem[],
   facilityId: string,
   organizationId: string,
+  categoryNameById?: ReadonlyMap<string, string>,
 ): PlaylistPickableSource[] {
   const sources: PlaylistPickableSource[] = [];
 
@@ -245,7 +256,9 @@ export function mapMediaListToPlaylistSources(
       sourceType: "media",
       name: item.mediaName,
       duration: secondsToDuration(item.durationSeconds || 0),
-      category: "—",
+      category: item.categoryId
+        ? (categoryNameById?.get(item.categoryId) ?? "")
+        : "",
       mediaType,
       mediaSourceType: item.sourceType,
       thumbnail:

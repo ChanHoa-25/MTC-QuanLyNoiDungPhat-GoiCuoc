@@ -18,6 +18,7 @@ import "./LocationTree.css";
 interface LocationTreeProps {
   facilities: Facility[];
   selectedId: string | null;
+  canManage: boolean;
   onSelect: (facility: Facility) => void;
   onAction: (action: FacilityAction, facility: Facility) => void;
 }
@@ -25,6 +26,7 @@ interface LocationTreeProps {
 function LocationTree({
   facilities,
   selectedId,
+  canManage,
   onSelect,
   onAction,
 }: LocationTreeProps) {
@@ -61,11 +63,15 @@ function LocationTree({
   };
   // Menu thao tác với cơ sở
   const getMenuItems = (facility: Facility): MenuProps["items"] => [
-    {
-      key: "create",
-      label: "Tạo cơ sở trực thuộc",
-      onClick: () => onAction("create", facility),
-    },
+    ...(facility.isActive
+      ? [
+          {
+            key: "create",
+            label: "Tạo cơ sở trực thuộc",
+            onClick: () => onAction("create", facility),
+          },
+        ]
+      : []),
     {
       key: "edit",
       label: "Cập nhật thông tin cơ sở",
@@ -79,21 +85,25 @@ function LocationTree({
   ];
 
   // Nút thao tác ba chấm
-  const renderMoreButton = (facility: Facility, isRoot = false) => (
-    <Dropdown
-      menu={{ items: getMenuItems(facility) }}
-      trigger={["click"]}
-      placement="rightTop"
-      overlayClassName="location-action-dropdown">
-      <button
-        type="button"
-        className={`location-more ${isRoot ? "location-more-root" : ""}`}
-        aria-label={`Thao tác với ${facility.facilityName}`}
-        onClick={(event) => event.stopPropagation()}>
-        <MoreOutlined />
-      </button>
-    </Dropdown>
-  );
+  const renderMoreButton = (facility: Facility, isRoot = false) => {
+    if (!canManage) return null;
+
+    return (
+      <Dropdown
+        menu={{ items: getMenuItems(facility) }}
+        trigger={["click"]}
+        placement="rightTop"
+        overlayClassName="location-action-dropdown">
+        <button
+          type="button"
+          className={`location-more ${isRoot ? "location-more-root" : ""}`}
+          aria-label={`Thao tác với ${facility.facilityName}`}
+          onClick={(event) => event.stopPropagation()}>
+          <MoreOutlined />
+        </button>
+      </Dropdown>
+    );
+  };
 
   // Render đệ quy các cơ sở con
   const renderNode = (facility: Facility) => {

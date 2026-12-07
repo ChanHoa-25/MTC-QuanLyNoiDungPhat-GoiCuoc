@@ -76,6 +76,9 @@ function MainLayoutContent({
     Boolean(user?.organizationId) &&
     hasPermission("REPORT_VIEW");
 
+  const canViewFacilities =
+    !isSystemUser && !loading && !error && hasPermission("ORGS_VIEW");
+
   // Lọc menu theo quyền của tài khoản
   const menu = useMemo(() => {
     // Lọc menu System User
@@ -107,6 +110,10 @@ function MainLayoutContent({
 
         if (item.key === ROUTES.REPORTS) {
           return canViewReports;
+        }
+
+        if (item.key === ROUTES.FACILITIES) {
+          return canViewFacilities;
         }
 
         return true;
@@ -154,6 +161,7 @@ function MainLayoutContent({
     canViewSystemSettings,
     canViewUserLogs,
     canViewReports,
+    canViewFacilities,
   ]);
 
   if (isDistributorsPage && !canViewDistributors) {

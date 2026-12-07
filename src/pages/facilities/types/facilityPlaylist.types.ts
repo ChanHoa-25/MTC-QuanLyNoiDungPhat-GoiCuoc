@@ -18,6 +18,8 @@ export interface FacilityPlaylist {
   name: string;
   duration: string;
   category: string;
+  /** Lĩnh vực suy ra từ các media đang nằm trong playlist. */
+  categories?: string[];
   createdBy: string;
   createdAt: string;
   newsType: string;

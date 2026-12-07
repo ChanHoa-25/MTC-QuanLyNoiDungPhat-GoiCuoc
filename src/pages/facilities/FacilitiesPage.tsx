@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Alert, Button, Empty, Spin, message } from "antd";
 
@@ -7,6 +7,8 @@ import FacilityConfirmModals from "./components/FacilitiesConfirmModals/Facility
 
 import { useFacilityContext } from "../../contexts/FacilityContext";
 import { useActionPanel } from "../../contexts/ActionPanelContext";
+import { useAuth } from "../../contexts/AuthContext";
+import { usePermission } from "../../contexts/PermissionContext";
 import LocationTree from "./components/LocationTree/LocationTree";
 import FacilityFormModal from "./components/FacilityFormModal";
 
@@ -30,11 +32,13 @@ import { useFacilityCrud } from "./hooks/useFacilityCrud";
 
 function FacilitiesPage() {
   const [messageApi, contextHolder] = message.useMessage();
+  const { user, loading: authLoading } = useAuth();
+  const { hasPermission } = usePermission();
+  const canManageFacilities = hasPermission("ORGS_MANAGE");
   const {
     facilities,
     selectedFacilityId,
     setSelectedFacilityId,
-    selectedFacility,
     refreshFacilities,
     loading,
     error,
@@ -44,6 +48,19 @@ function FacilitiesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const facilityIdFromUrl = searchParams.get("facilityId");
+  const visibleFacilities = useMemo(() => {
+    if (!user?.facilityId) return facilities;
+
+    const currentFacility = findFacilityById(facilities, user.facilityId);
+    return currentFacility ? [currentFacility] : [];
+  }, [facilities, user?.facilityId]);
+  const scopedSelectedFacility = useMemo(
+    () =>
+      selectedFacilityId
+        ? findFacilityById(visibleFacilities, selectedFacilityId)
+        : null,
+    [visibleFacilities, selectedFacilityId],
+  );
   const {
     selectedUserKeys,
     setSelectedUserKeys,
@@ -251,7 +268,7 @@ function FacilitiesPage() {
   }, [setOpenDeletePlaylist]);
   const tabActions = useFacilityActions({
     activeTab,
-    hasSelectedFacility: Boolean(selectedFacility),
+    hasSelectedFacility: Boolean(scopedSelectedFacility?.isActive),
 
     selectedUserCount: selectedUserKeys.length,
     selectedDeviceCount: selectedDeviceKeys.length,
@@ -291,33 +308,44 @@ function FacilitiesPage() {
     };
   }, [setActions]);
   useEffect(() => {
-    if (loading || facilities.length === 0) return;
+    if (loading || authLoading || visibleFacilities.length === 0) return;
 
-    if (facilityIdFromUrl) {
-      const facility = findFacilityById(facilities, facilityIdFromUrl);
+    const requestedFacility = facilityIdFromUrl
+      ? findFacilityById(visibleFacilities, facilityIdFromUrl)
+      : null;
+    const fallbackFacilityId =
+      (user?.facilityId &&
+      findFacilityById(visibleFacilities, user.facilityId)
+        ? user.facilityId
+        : null) ??
+      (selectedFacilityId &&
+      findFacilityById(visibleFacilities, selectedFacilityId)
+        ? selectedFacilityId
+        : null) ??
+      visibleFacilities[0].id;
+    const nextFacilityId = requestedFacility?.id ?? fallbackFacilityId;
 
-      if (facility && selectedFacilityId !== facility.id) {
-        setSelectedFacilityId(facility.id);
-      }
-
-      return;
+    if (selectedFacilityId !== nextFacilityId) {
+      setSelectedFacilityId(nextFacilityId);
     }
 
-    if (!selectedFacilityId) return;
-
-    setSearchParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        next.set("facilityId", selectedFacilityId);
-        return next;
-      },
-      { replace: true },
-    );
+    if (facilityIdFromUrl !== nextFacilityId) {
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          next.set("facilityId", nextFacilityId);
+          return next;
+        },
+        { replace: true },
+      );
+    }
   }, [
     loading,
-    facilities,
+    authLoading,
+    visibleFacilities,
     facilityIdFromUrl,
     selectedFacilityId,
+    user?.facilityId,
     setSelectedFacilityId,
     setSearchParams,
   ]);
@@ -356,10 +384,15 @@ function FacilitiesPage() {
           </div>
         ) : (
           <LocationTree
-            facilities={facilities}
+            facilities={visibleFacilities}
             selectedId={selectedFacilityId}
+            canManage={canManageFacilities}
             onSelect={handleSelectFacility}
-            onAction={handleFacilityAction}
+            onAction={(action, facility) => {
+              if (canManageFacilities) {
+                handleFacilityAction(action, facility);
+              }
+            }}
           />
         )}
       </div>
@@ -374,7 +407,7 @@ function FacilitiesPage() {
         <div className="facilities-content" role="tabpanel">
           <FacilityTabContent
             activeTab={activeTab}
-            selectedFacility={selectedFacility}
+            selectedFacility={scopedSelectedFacility}
             facilities={facilities}
             selectedUserKeys={selectedUserKeys}
             setSelectedUserKeys={setSelectedUserKeys}
