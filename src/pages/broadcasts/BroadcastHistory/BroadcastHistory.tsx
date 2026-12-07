@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Key } from "react";
+import { Alert, Button } from "antd";
 import type { TableColumnsType } from "antd";
+import { isAxiosError } from "axios";
 import dayjs from "dayjs";
-import customParseFormat from "dayjs/plugin/customParseFormat";
 
 import AppFilter, {
   AppFilterField,
@@ -13,19 +14,18 @@ import type { DateRangeValue } from "../../../components/common/AppDateRangePick
 
 import AppSearch from "../../../components/common/AppSearch";
 import AppTable from "../../../components/common/AppTable";
+import deviceApi from "../../../api/deviceApi";
 import { deviceHistoryApi } from "../../../api/deviceHistoryApi";
+import type { DevicePlayHistoryItem } from "../../../api/deviceHistoryApi";
+import { facilityApi } from "../../../api/facilityApi";
 
 import "./BroadcastHistory.css";
 
-dayjs.extend(customParseFormat);
+type BroadcastHistoryItem = DevicePlayHistoryItem & { facility?: string };
 
-export interface BroadcastHistoryItem {
-  id: string;
-  deviceCode: string;
-  deviceName: string;
-  startTime: string;
-  endTime: string;
-  facility: string;
+function formatPlaybackTime(value: string | null | undefined) {
+  const timestamp = value ? dayjs(value) : null;
+  return timestamp?.isValid() ? timestamp.format("DD/MM/YYYY HH:mm:ss") : "—";
 }
 
 const columns: TableColumnsType<BroadcastHistoryItem> = [
@@ -33,108 +33,154 @@ const columns: TableColumnsType<BroadcastHistoryItem> = [
     title: "Mã thiết bị",
     dataIndex: "deviceCode",
     key: "deviceCode",
+    render: (value: string) => value || "—",
     width: 150,
   },
   {
     title: "Tên thiết bị",
     dataIndex: "deviceName",
     key: "deviceName",
+    render: (value: string) => value || "—",
     width: 160,
   },
   {
     title: "Thời gian bắt đầu phát",
-    dataIndex: "startTime",
-    key: "startTime",
+    dataIndex: "startedAt",
+    key: "startedAt",
+    render: formatPlaybackTime,
     width: 200,
   },
   {
     title: "Thời gian kết thúc phát",
-    dataIndex: "endTime",
-    key: "endTime",
+    dataIndex: "endedAt",
+    key: "endedAt",
+    render: formatPlaybackTime,
     width: 200,
   },
   {
     title: "Cơ sở",
     dataIndex: "facility",
     key: "facility",
+    render: (value?: string) => value || "—",
     width: 180,
   },
 ];
 
-function BroadcastHistory() {
+function BroadcastHistory({ broadcastId }: { broadcastId: string }) {
   const [dateRange, setDateRange] = useState<DateRangeValue>([null, null]);
   const [keyword, setKeyword] = useState("");
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [historyItems, setHistoryItems] = useState<BroadcastHistoryItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string>();
+  const [facilityLookupFailed, setFacilityLookupFailed] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
-    let isMounted = true;
+    let active = true;
     setLoading(true);
-    deviceHistoryApi
-      .getPlayHistories()
-      .then((items) => {
-        if (isMounted && Array.isArray(items)) {
-          const mapped: BroadcastHistoryItem[] = items.map((item) => ({
-            id: item.id,
-            deviceCode: item.deviceCode || "-",
-            deviceName: item.deviceName || "-",
-            startTime: item.startedAt
-              ? dayjs(item.startedAt).format("DD/MM/YYYY HH:mm:ss")
-              : "-",
-            endTime: item.endedAt
-              ? dayjs(item.endedAt).format("DD/MM/YYYY HH:mm:ss")
-              : "-",
-            facility: item.broadcastName || "Toàn hệ thống",
-          }));
-          setHistoryItems(mapped);
-        }
-      })
-      .catch((err) => {
-        console.warn("Không thể tải lịch sử phát từ API:", err);
-        if (isMounted) setHistoryItems([]);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+    setLoadError(undefined);
+    setFacilityLookupFailed(false);
+    setSelectedRowKeys([]);
+    setCurrentPage(1);
 
+    async function loadHistory() {
+      try {
+        const response = await deviceHistoryApi.getPlayHistories({ broadcastId });
+        if (!active) return;
+        if (!Array.isArray(response)) throw new Error("Invalid play history response");
+
+        const items = response.filter((item) => item.broadcastId === broadcastId);
+        setHistoryItems(items);
+        if (items.length === 0) return;
+
+        try {
+          const historyDeviceIds = new Set(items.map((item) => item.deviceId));
+          const devices = (await deviceApi.getAll()).filter((device) =>
+            historyDeviceIds.has(device.id),
+          );
+          if (!active) return;
+
+          const facilityByDevice = new Map(devices.map((device) => [device.id, device.facilityId]));
+          const organizationIds = Array.from(new Set(devices.map((device) => device.organizationId).filter(Boolean)));
+          const facilityResults = await Promise.allSettled(
+            organizationIds.map((id) => facilityApi.getByOrganization(id)),
+          );
+          if (!active) return;
+
+          const facilityNames = new Map<string, string>();
+          for (const result of facilityResults) {
+            if (result.status === "fulfilled" && result.value.success) {
+              for (const facility of result.value.data ?? []) {
+                facilityNames.set(facility.id, facility.facilityName);
+              }
+            }
+          }
+
+          const enrichedItems = items.map((item) => ({
+            ...item,
+            facility: facilityNames.get(facilityByDevice.get(item.deviceId) ?? ""),
+          }));
+          setHistoryItems(enrichedItems);
+          setFacilityLookupFailed(enrichedItems.some((item) => !item.facility));
+        } catch {
+          if (active) setFacilityLookupFailed(true);
+        }
+      } catch (error) {
+        if (!active) return;
+        const status = isAxiosError(error) ? error.response?.status : undefined;
+        setHistoryItems([]);
+        setLoadError(
+          status === 403
+            ? "Bạn không có quyền xem lịch sử phát bản tin này."
+            : "Không thể tải lịch sử phát bản tin.",
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void loadHistory();
     return () => {
-      isMounted = false;
+      active = false;
     };
-  }, []);
+  }, [broadcastId, reloadCount]);
 
   const filteredData = useMemo(() => {
-    const searchValue = keyword.trim().toLowerCase();
+    const searchValue = keyword.trim().toLocaleLowerCase("vi");
+    const [fromDate, toDate] = dateRange;
 
     return historyItems.filter((item) => {
       const matchesKeyword =
         !searchValue ||
-        item.deviceCode.toLowerCase().includes(searchValue) ||
-        item.deviceName.toLowerCase().includes(searchValue) ||
-        item.facility.toLowerCase().includes(searchValue);
+        [item.deviceCode, item.deviceName, item.facility].some((value) =>
+          value?.toLocaleLowerCase("vi").includes(searchValue),
+        );
 
-      const startDate = dayjs(item.startTime, "DD/MM/YYYY HH:mm:ss", true);
-
-      const matchesDate =
-        !dateRange[0] ||
-        (startDate.isValid() &&
-          (!dateRange[0] || !startDate.isBefore(dateRange[0], "day")) &&
-          (!dateRange[1] || !startDate.isAfter(dateRange[1], "day")));
-
-      return matchesKeyword && matchesDate;
+      if (!fromDate && !toDate) return matchesKeyword;
+      const startDate = dayjs(item.startedAt);
+      return (
+        matchesKeyword &&
+        !!item.startedAt &&
+        startDate.isValid() &&
+        (!fromDate || !startDate.isBefore(fromDate, "day")) &&
+        (!toDate || !startDate.isAfter(toDate, "day"))
+      );
     });
   }, [historyItems, keyword, dateRange]);
 
   const handleDateChange = (dates: DateRangeValue) => {
     setDateRange(dates);
     setCurrentPage(1);
+    setSelectedRowKeys([]);
   };
 
   const handleKeywordChange = (value: string) => {
     setKeyword(value);
     setCurrentPage(1);
+    setSelectedRowKeys([]);
   };
 
   return (
@@ -162,13 +208,25 @@ function BroadcastHistory() {
           <AppSearch
             width="100%"
             value={keyword}
-            placeholder="Mã hoặc tên thiết bị"
+            placeholder="Mã, tên thiết bị hoặc cơ sở"
             onChange={handleKeywordChange}
             onSearch={handleKeywordChange}
             allowClear
           />
         </AppFilterField>
       </AppFilter>
+
+      {loadError && (
+        <Alert
+          type="error"
+          showIcon
+          message={loadError}
+          action={<Button onClick={() => setReloadCount((count) => count + 1)}>Thử lại</Button>}
+        />
+      )}
+      {facilityLookupFailed && (
+        <Alert type="warning" showIcon message="Chưa xác định được cơ sở hiện tại của một số thiết bị." />
+      )}
 
       <div className="broadcast-history__table">
         <AppTable<BroadcastHistoryItem>
@@ -196,7 +254,11 @@ function BroadcastHistory() {
           }}
           scroll={{ x: 900 }}
           locale={{
-            emptyText: "Không có lịch sử phát bản tin",
+            emptyText: loadError
+              ? "Chưa tải được dữ liệu"
+              : historyItems.length > 0
+                ? "Không có bản ghi phù hợp với bộ lọc"
+                : "Không có lịch sử phát bản tin",
           }}
         />
       </div>

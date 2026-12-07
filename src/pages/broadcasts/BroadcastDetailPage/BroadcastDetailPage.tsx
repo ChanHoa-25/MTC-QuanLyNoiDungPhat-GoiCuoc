@@ -13,21 +13,24 @@ import AppTableActions from "../../../components/common/AppTableActions";
 import { useActionPanel } from "../../../contexts/ActionPanelContext";
 import { useFacility } from "../../../contexts/FacilityContext";
 import { broadcastApi } from "../../../api/broadcastApi";
-import { mapDetailDtoToBroadcastItem } from "../../../types/broadcast.types";
+import { mediaApi } from "../../../api/mediaApi";
+import { playlistApi } from "../../../api/playlistApi";
+import { mediaCategoryApi } from "../../../api/mediaCategoryApi";
+import { mapDetailDtoToBroadcastItem, mapRepeatTypeToUi } from "../../../types/broadcast.types";
+import type { BroadcastDetailItem } from "../../../types/broadcast.types";
 
 import {
   typeLabels,
   approvalLabels,
   broadcastLabels,
   repeatLabels,
-} from "../data/broadcasts.mock";
+} from "../../../types/broadcast.types";
 
 import type {
-  BroadcastItem,
   BroadcastSource,
   BroadcastDevice,
   BroadcastStatus,
-} from "../data/broadcasts.mock";
+} from "../../../types/broadcast.types";
 
 import type { AppStatusVariant } from "../../../components/common/AppStatusTag";
 
@@ -51,6 +54,17 @@ const formatDate = (date?: string | null): string => {
 
   const [year, month, day] = date.split("-");
   return `${day}/${month}/${year}`;
+};
+
+const formatDuration = (seconds?: number | null): string => {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return "-";
+
+  const wholeSeconds = Math.floor(seconds);
+  return [
+    Math.floor(wholeSeconds / 3600),
+    Math.floor((wholeSeconds % 3600) / 60),
+    wholeSeconds % 60,
+  ].map((value) => String(value).padStart(2, "0")).join(":");
 };
 
 interface InfoRowProps {
@@ -83,22 +97,49 @@ function BroadcastDetailPage() {
   const [activeTab, setActiveTab] = useState<DetailTab>("information");
   const [loading, setLoading] = useState<boolean>(false);
 
-  const [broadcast, setBroadcast] = useState<BroadcastItem | undefined>(undefined);
+  const [broadcast, setBroadcast] = useState<BroadcastDetailItem | undefined>(undefined);
 
   useEffect(() => {
     if (!id) return;
     let isMounted = true;
+    setBroadcast(undefined);
+    if (isChildFacility && !selectedFacilityId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
 
-    broadcastApi
-      .getById(id, selectedFacilityId || undefined)
-      .then((detail) => {
+    const detailRequest = isChildFacility && selectedFacilityId
+      ? broadcastApi.getSubFacilityBroadcastDetail(selectedFacilityId, id)
+      : broadcastApi.getById(id, selectedFacilityId || undefined);
+
+    detailRequest.then(async (detail) => {
+        if (!isMounted) return;
+
+        const item = mapDetailDtoToBroadcastItem(detail);
+        setBroadcast(item);
+
+        const categoryId = detail.description?.trim();
+        const hasCategoryId = categoryId && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(categoryId);
+        const categoryRequest = hasCategoryId
+          ? mediaCategoryApi.getById(categoryId).catch(() => null)
+          : Promise.resolve(null);
+        const durationRequest = detail.mediaId
+          ? mediaApi.getById(detail.mediaId).then((media) => media.durationSeconds)
+          : detail.playlistId
+            ? playlistApi.getById(detail.playlistId).then((playlist) => playlist.totalDurationSeconds)
+            : Promise.resolve(null);
+
+        const [category, duration] = await Promise.all([
+          categoryRequest,
+          durationRequest.catch(() => null),
+        ]);
         if (isMounted) {
-          if (detail) {
-            setBroadcast(mapDetailDtoToBroadcastItem(detail));
-          } else {
-            setBroadcast(undefined);
-          }
+          setBroadcast({
+            ...item,
+            category: category?.categoryName,
+            sources: item.sources?.map((source) => ({ ...source, duration: formatDuration(duration) })),
+          });
         }
       })
       .catch((err) => {
@@ -114,11 +155,11 @@ function BroadcastDetailPage() {
     return () => {
       isMounted = false;
     };
-  }, [id, selectedFacilityId]);
+  }, [id, selectedFacilityId, isChildFacility]);
 
   // ActionPanel dùng chung từ MainLayout
   useEffect(() => {
-    if (!broadcast || activeTab === "history") {
+    if (isChildFacility || !broadcast || activeTab === "history") {
       setActions([]);
       return;
     }
@@ -141,7 +182,7 @@ function BroadcastDetailPage() {
     return () => {
       setActions([]);
     };
-  }, [broadcast, activeTab, navigate, setActions]);
+  }, [broadcast, activeTab, navigate, setActions, isChildFacility]);
 
   if (loading && !broadcast) {
     return (
@@ -204,7 +245,7 @@ function BroadcastDetailPage() {
       dataIndex: "qualities",
       key: "qualities",
       width: 155,
-      render: (qualities: BroadcastSource["qualities"]) => (
+      render: (qualities: BroadcastSource["qualities"]) => qualities.length ? (
         <div className="broadcast-detail__qualities">
           {qualities.map((quality) => (
             <span
@@ -214,7 +255,7 @@ function BroadcastDetailPage() {
             </span>
           ))}
         </div>
-      ),
+      ) : "-",
     },
     {
       title: "Thời lượng",
@@ -264,17 +305,6 @@ function BroadcastDetailPage() {
       key: "name",
       width: 140,
     },
-    {
-      title: "Cơ sở",
-      dataIndex: "facility",
-      key: "facility",
-      width: 110,
-    },
-    {
-      title: "Địa chỉ",
-      dataIndex: "address",
-      key: "address",
-    },
   ];
 
   return (
@@ -297,7 +327,7 @@ function BroadcastDetailPage() {
 
       <main className="broadcast-detail__panel">
         {activeTab === "history" ? (
-          <BroadcastHistory />
+          <BroadcastHistory key={broadcast.id} broadcastId={broadcast.id} />
         ) : (
           <>
             <h2>Thông tin bản tin</h2>
@@ -354,6 +384,10 @@ function BroadcastDetailPage() {
                 <section className="broadcast-detail__section">
                   <h3>2. Cơ sở</h3>
 
+                  <InfoRow label="Cơ sở phát:">
+                    {broadcast.facility || "-"}
+                  </InfoRow>
+
                   {broadcast.facilityDisplay === "tags" ? (
                     <>
                       <InfoRow label="Trạng thái cơ sở:">
@@ -382,27 +416,17 @@ function BroadcastDetailPage() {
                         ))}
                       </div>
                     </>
-                  ) : broadcast.facilityDisplay === "devices" ? (
+                  ) : (
                     <AppTable<BroadcastDevice>
                       rowKey="id"
                       columns={deviceColumns}
                       dataSource={broadcast.devices ?? []}
                       pagination={false}
-                      scroll={{ x: 500 }}
+                      scroll={{ x: 260 }}
                       locale={{
                         emptyText: "Chưa có thiết bị",
                       }}
                     />
-                  ) : (
-                    <>
-                      <InfoRow label="Cơ sở phát:">
-                        {broadcast.facility || "-"}
-                      </InfoRow>
-
-                      <p className="broadcast-detail__note">
-                        Chưa có dữ liệu chi tiết cơ sở.
-                      </p>
-                    </>
                   )}
                 </section>
               </div>
@@ -427,46 +451,36 @@ function BroadcastDetailPage() {
                 <section className="broadcast-detail__section">
                   <h3>4. Lịch phát bản tin</h3>
 
-                  <InfoRow label="Ngày phát:">
-                    {formatDate(broadcast.startDate)} -{" "}
-                    {formatDate(broadcast.endDate)}
-                  </InfoRow>
-
-                  <InfoRow label="Giờ phát:">
-                    <div className="broadcast-detail__time-list">
-                      {broadcast.timeSlots?.length ? (
-                        broadcast.timeSlots.map((slot, index) => (
-                          <div key={index}>
-                            {slot.startTime} - {slot.endTime} | Phát{" "}
-                            {slot.times} lần
-                          </div>
-                        ))
-                      ) : (
-                        <span>
-                          {broadcast.startTime} - {broadcast.endTime}
-                        </span>
-                      )}
-                    </div>
-                  </InfoRow>
-
                   <InfoRow label="Chế độ phát bản tin:">
                     {broadcast.broadcastMode || "-"}
                   </InfoRow>
 
-                  <InfoRow label="Kiểu lặp lại bản tin:">
-                    <div>
-                      <div>{repeatLabels[broadcast.repeatType]}</div>
-
-                      {broadcast.repeatDays &&
-                        broadcast.repeatDays.length > 0 && (
-                          <div className="broadcast-detail__repeat-days">
-                            {broadcast.repeatDays.map((day) => (
-                              <span key={day}>{day}</span>
-                            ))}
+                  {broadcast.schedules.length === 0 ? (
+                    <p className="broadcast-detail__note">Chưa có lịch phát.</p>
+                  ) : (
+                    broadcast.schedules.map((schedule) => (
+                      <div key={schedule.id}>
+                        <InfoRow label="Ngày phát:">
+                          {formatDate(schedule.startDate?.slice(0, 10))}
+                          {" - "}
+                          {formatDate(schedule.endDate?.slice(0, 10))}
+                        </InfoRow>
+                        <InfoRow label="Giờ phát:">
+                          <div className="broadcast-detail__time-list">
+                            {schedule.timeSlots?.length ? schedule.timeSlots.map((slot) => (
+                              <div key={slot.id ?? `${slot.startTime}-${slot.endTime}`}>
+                                {slot.startTime} - {slot.endTime}
+                              </div>
+                            )) : "-"}
                           </div>
-                        )}
-                    </div>
-                  </InfoRow>
+                        </InfoRow>
+                        <InfoRow label="Kiểu lặp lại bản tin:">
+                          {repeatLabels[mapRepeatTypeToUi(schedule.repeatType)]}
+                          {schedule.repeatDays && ` (${schedule.repeatDays})`}
+                        </InfoRow>
+                      </div>
+                    ))
+                  )}
                 </section>
               </div>
             </div>

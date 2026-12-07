@@ -1,583 +1,529 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
-import {
-  X,
-  AlertTriangle,
-  Search,
-  Info,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Alert, Button, Descriptions, Tag, message } from "antd";
+import type { TableColumnsType } from "antd";
+import dayjs from "dayjs";
+import { X } from "lucide-react";
+
+import { broadcastApi } from "../../../../api/broadcastApi";
+import { facilityApi } from "../../../../api/facilityApi";
+import { useAuth } from "../../../../contexts/AuthContext";
+import AppButton from "../../../../components/common/AppButton";
+import AppConfirmModal from "../../../../components/common/AppConfirmModal";
+import AppModal from "../../../../components/common/AppModal";
+import AppSearch from "../../../../components/common/AppSearch";
+import AppTable from "../../../../components/common/AppTable";
+import type {
+  BroadcastDetailResponseDto,
+  ConflictingBroadcastItemDto,
+  ConflictCheckResultDto,
+} from "../../../../types/broadcast.types";
+
 import "./BroadcastConflictModal.css";
 
-export interface ConflictItem {
-  id: string;
-  stt: number;
-  title: string;
-  facilityCreated: string;
-  facilityBroadcast?: string;
-  deviceBroadcast?: string;
-  broadcastTime: string;
-  repeatType: string;
-  conflictTime: string;
-  conflictDuration: string;
-}
-
-export interface BroadcastConflictModalProps {
-  isOpen: boolean;
+interface BroadcastConflictModalProps {
+  conflict: ConflictCheckResultDto;
+  facilityId: string;
   onClose: () => void;
-  onOverride: (conflictIds: string[]) => void;
-  conflicts?: ConflictItem[];
-  viewMode?: "device" | "facility";
+  onRefresh: () => Promise<void>;
+  onOverwrite: () => Promise<void>;
 }
 
-const DEFAULT_DEVICE_TAGS = [
-  "Loa Linh Trung 01",
-  "Loa Linh Trung 02",
-  "Loa Khu phố 6 – Linh Trung",
-  "Màn hình LED Linh Xuân",
-  "Loa Bình Chiểu 01",
-  "Loa Tam Bình 01",
-  "Loa Linh Trung 03",
-];
+interface LoadedConflictDetails {
+  conflict: ConflictCheckResultDto;
+  details: Map<string, BroadcastDetailResponseDto>;
+  childFacilityIds: Set<string>;
+}
 
-const DEFAULT_FACILITY_TAGS = [
-  "Phường Linh Trung",
-  "Phường Linh Xuân",
-  "Phường Linh Chiểu",
-  "Phường Bình Chiểu",
-  "Phường Tam Bình",
-];
+interface ConflictRow extends ConflictingBroadcastItemDto {
+  rowId: string;
+  scopeName: string;
+}
 
-const DEFAULT_CONFLICTS: ConflictItem[] = [
-  {
-    id: "cf-1",
-    stt: 1,
-    title: "Bản tin buổi sáng – Linh Trung",
-    facilityCreated: "TP. Hồ Chí Minh",
-    facilityBroadcast: "Phường Linh Trung, Phường Linh Xuân, Phường Linh Chiểu",
-    deviceBroadcast: "Loa Linh Trung 01, Loa Lin...",
-    broadcastTime: "03/11/2026 – 03/11/2026",
-    repeatType: "Không lặp",
-    conflictTime: "06:00 03/11/2026",
-    conflictDuration: "Trùng 2h45p30s",
-  },
-  {
-    id: "cf-2",
-    stt: 2,
-    title: "Thông báo lịch tiêm chủng",
-    facilityCreated: "TP. Hồ Chí Minh",
-    facilityBroadcast: "Phường Linh Trung, Phường Bình Chiểu",
-    deviceBroadcast: "Loa Linh Trung 01, Loa Bin...",
-    broadcastTime: "03/11/2026 – 03/11/2026",
-    repeatType: "Lặp hằng ngày",
-    conflictTime: "07:30 03/11/2026",
-    conflictDuration: "Trùng 15p00s",
-  },
-  {
-    id: "cf-3",
-    stt: 3,
-    title: "Nhạc hiệu phát thanh đầu giờ",
-    facilityCreated: "TP. Thủ Đức",
-    facilityBroadcast: "Phường Linh Xuân",
-    deviceBroadcast: "Màn hình LED Linh Xuân",
-    broadcastTime: "03/11/2026 – 03/11/2026",
-    repeatType: "Lặp theo tháng vào các ngày",
-    conflictTime: "06:00 03/11/2026",
-    conflictDuration: "Trùng 1h00p00s",
-  },
-  {
-    id: "cf-4",
-    stt: 4,
-    title: "Thông báo tạm ngưng cấp nước",
-    facilityCreated: "TP. Thủ Đức",
-    facilityBroadcast: "Phường Bình Chiểu, Phường Tam Bình",
-    deviceBroadcast: "Loa Bình Chiểu 01, Loa Ta...",
-    broadcastTime: "03/11/2026 – 03/11/2026",
-    repeatType: "Lặp theo tuần vào các ngày",
-    conflictTime: "09:15 03/11/2026",
-    conflictDuration: "Trùng 30p00s",
-  },
-  {
-    id: "cf-5",
-    stt: 5,
-    title: "Tuyên truyền phòng cháy chữa cháy",
-    facilityCreated: "Phường Linh Trung",
-    facilityBroadcast: "Phường Linh Trung",
-    deviceBroadcast: "Loa Linh Trung 02",
-    broadcastTime: "03/11/2026 – 03/11/2026",
-    repeatType: "Không lặp",
-    conflictTime: "10:00 03/11/2026",
-    conflictDuration: "Trùng 2h00p00s",
-  },
-];
+const formatDate = (value?: string | null): string => {
+  if (!value) return "—";
 
-export const BroadcastConflictModal: React.FC<BroadcastConflictModalProps> = ({
-  isOpen,
-  onClose,
-  onOverride,
-  conflicts = DEFAULT_CONFLICTS,
-  viewMode = "device",
-}) => {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [filterTags, setFilterTags] = useState<string[]>(
-    viewMode === "device" ? DEFAULT_DEVICE_TAGS : DEFAULT_FACILITY_TAGS
-  );
-  const [isFilterExpanded, setIsFilterExpanded] = useState<boolean>(false);
-  const [selectedConflictDetail, setSelectedConflictDetail] =
-    useState<ConflictItem | null>(null);
-  const filterDropdownRef = useRef<HTMLDivElement>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const date = dayjs(value);
+  return date.isValid() ? date.format("DD/MM/YYYY") : "—";
+};
 
-  // Khi viewMode thay đổi, đồng bộ lại tag mặc định
-  useEffect(() => {
-    setFilterTags(
-      viewMode === "device" ? DEFAULT_DEVICE_TAGS : DEFAULT_FACILITY_TAGS
+const formatConflictTime = (value?: string | null): string => {
+  if (!value) return "—";
+
+  const date = dayjs(value);
+  return date.isValid() ? date.format("HH:mm DD/MM/YYYY") : "—";
+};
+
+const getMatchingSchedule = (
+  row: ConflictingBroadcastItemDto,
+  detail?: BroadcastDetailResponseDto,
+) => {
+  if (!detail || !row.nearestConflictTime) return undefined;
+
+  const conflictDate = dayjs(row.nearestConflictTime);
+  if (!conflictDate.isValid()) return undefined;
+
+  const matches = detail.schedules.filter((schedule) => {
+    const startDate = dayjs(schedule.startDate);
+    const endDate = dayjs(schedule.endDate);
+
+    return (
+      startDate.isValid() &&
+      endDate.isValid() &&
+      !conflictDate.isBefore(startDate, "day") &&
+      !conflictDate.isAfter(endDate, "day") &&
+      schedule.devices.some((device) => device.deviceId === row.deviceId) &&
+      schedule.timeSlots.some(
+        (slot) =>
+          slot.startTime === row.startTime && slot.endTime === row.endTime,
+      )
     );
-  }, [viewMode]);
+  });
+
+  return matches.length === 1 ? matches[0] : undefined;
+};
+
+function BroadcastConflictModal({
+  conflict,
+  facilityId,
+  onClose,
+  onRefresh,
+  onOverwrite,
+}: BroadcastConflictModalProps) {
+  const { user } = useAuth();
+  const role = user?.role.trim().toLowerCase();
+  const canCancelByRole =
+    role === "administrator" || role === "approver" || role === "creator";
+
+  const [loaded, setLoaded] = useState<LoadedConflictDetails | null>(null);
+  const [keyword, setKeyword] = useState("");
+  const [scopeFilter, setScopeFilter] = useState<string[] | null>(null);
+  const [page, setPage] = useState(1);
+  const [detail, setDetail] = useState<BroadcastDetailResponseDto | null>(null);
+  const [cancelTarget, setCancelTarget] =
+    useState<BroadcastDetailResponseDto | null>(null);
+  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        filterDropdownRef.current &&
-        !filterDropdownRef.current.contains(e.target as Node)
-      ) {
-        setIsFilterExpanded(false);
-      }
-    };
-    if (isFilterExpanded) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [isFilterExpanded]);
+    let active = true;
+    const ids = [
+      ...new Set(conflict.conflictingBroadcasts.map((row) => row.broadcastId)),
+    ];
 
-  const handleRemoveTag = (tagToRemove: string) => {
-    setFilterTags((prev) => prev.filter((t) => t !== tagToRemove));
+    const loadDetails = async () => {
+      const [results, childIds] = await Promise.all([
+        Promise.allSettled(
+          ids.map((id) => broadcastApi.getById(id, facilityId)),
+        ),
+        facilityApi.getDescendantIds(facilityId).catch(() => [] as string[]),
+      ]);
+
+      if (!active) return;
+
+      const details = new Map<string, BroadcastDetailResponseDto>();
+
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          details.set(result.value.id, result.value);
+        }
+      }
+
+      setLoaded({
+        conflict,
+        details,
+        childFacilityIds: new Set(childIds.filter((id) => id !== facilityId)),
+      });
+      setPage(1);
+    };
+
+    void loadDetails();
+
+    return () => {
+      active = false;
+    };
+  }, [conflict, facilityId]);
+
+  const currentData = loaded?.conflict === conflict ? loaded : null;
+  const isFacilityMode = conflict.broadcastMode === "Phát theo cơ sở";
+  const scopeLabel = isFacilityMode ? "Cơ sở phát" : "Thiết bị phát";
+
+  const rows: ConflictRow[] = conflict.conflictingBroadcasts.map(
+    (row, index) => ({
+      ...row,
+      rowId: `${row.broadcastId}:${row.deviceId}:${index}`,
+      scopeName: isFacilityMode
+        ? row.facilityName || conflict.facilityName || "—"
+        : row.deviceName || row.deviceCode || "—",
+    }),
+  );
+
+  const scopes = [...new Set(rows.map((row) => row.scopeName))]
+    .filter((name) => name !== "—")
+    .sort((a, b) => a.localeCompare(b, "vi"));
+
+  const visibleScopes = scopeFilter ?? scopes;
+  const search = keyword.trim().toLocaleLowerCase("vi");
+
+  const filteredRows = rows.filter((row) => {
+    const item = currentData?.details.get(row.broadcastId);
+
+    return (
+      (scopeFilter === null || visibleScopes.includes(row.scopeName)) &&
+      [
+        row.broadcastName,
+        row.broadcastCode,
+        item?.facilityName,
+        row.scopeName,
+      ].some((value) => value?.toLocaleLowerCase("vi").includes(search))
+    );
+  });
+
+  const canOverwrite =
+    !needsRefresh &&
+    currentData !== null &&
+    rows.length > 0 &&
+    rows.every((row) => {
+      const creatorFacilityId = currentData.details.get(
+        row.broadcastId,
+      )?.facilityId;
+
+      return (
+        creatorFacilityId !== undefined &&
+        currentData.childFacilityIds.has(creatorFacilityId)
+      );
+    });
+
+  const refresh = async () => {
+    setBusy(true);
+
+    try {
+      await onRefresh();
+      setNeedsRefresh(false);
+    } catch {
+      setNeedsRefresh(true);
+      message.error("Không thể kiểm tra lại lịch. Vui lòng thử lại.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const filteredConflicts = useMemo(() => {
-    return conflicts.filter((item) => {
-      const matchSearch =
-        !searchTerm.trim() ||
-        item.title.toLowerCase().includes(searchTerm.toLowerCase().trim()) ||
-        (item.deviceBroadcast &&
-          item.deviceBroadcast
-            .toLowerCase()
-            .includes(searchTerm.toLowerCase().trim())) ||
-        (item.facilityBroadcast &&
-          item.facilityBroadcast
-            .toLowerCase()
-            .includes(searchTerm.toLowerCase().trim()));
+  const handleCancelBroadcast = async () => {
+    if (!cancelTarget || busy || needsRefresh) return;
 
-      const targetField =
-        viewMode === "device"
-          ? item.deviceBroadcast || item.facilityBroadcast || ""
-          : item.facilityBroadcast || item.deviceBroadcast || "";
+    setBusy(true);
 
-      const matchFilter =
-        filterTags.length === 0 ||
-        filterTags.some((tag) =>
-          targetField.toLowerCase().includes(tag.toLowerCase())
+    try {
+      await broadcastApi.cancel(cancelTarget.id, {}, facilityId);
+      setCancelTarget(null);
+      setNeedsRefresh(true);
+      message.success("Đã hủy bản tin.");
+    } catch {
+      message.error(
+        "Không thể hủy bản tin. Kiểm tra quyền và trạng thái hiện tại.",
+      );
+      setBusy(false);
+      return;
+    }
+
+    await refresh();
+  };
+
+  const handleOverwrite = async () => {
+    if (!canOverwrite || busy) return;
+
+    setBusy(true);
+
+    try {
+      await onOverwrite();
+      setConfirmOverwrite(false);
+    } catch (error) {
+      message.error(
+        error instanceof Error ? error.message : "Không thể ghi đè lịch phát.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const columns: TableColumnsType<ConflictRow> = [
+    {
+      title: "STT",
+      key: "index",
+      width: 54,
+      render: (_value, _row, index) => (page - 1) * 5 + index + 1,
+    },
+    {
+      title: "Bản tin",
+      key: "broadcast",
+      width: 160,
+      render: (_value, row) => row.broadcastName || row.broadcastCode || "—",
+    },
+    {
+      title: "Cơ sở tạo",
+      key: "creatorFacility",
+      width: 150,
+      render: (_value, row) =>
+        currentData?.details.get(row.broadcastId)?.facilityName ||
+        (currentData ? "—" : "Đang tải"),
+    },
+    {
+      title: scopeLabel,
+      dataIndex: "scopeName",
+      key: "scopeName",
+      width: 145,
+    },
+    {
+      title: "Thời gian phát",
+      key: "schedule",
+      width: 185,
+      render: (_value, row) => {
+        const schedule = getMatchingSchedule(
+          row,
+          currentData?.details.get(row.broadcastId),
         );
 
-      return matchSearch && matchFilter;
-    });
-  }, [conflicts, searchTerm, filterTags, viewMode]);
+        return (
+          <div className="broadcast-conflict__cell">
+            <span>
+              {schedule
+                ? `${formatDate(schedule.startDate)} – ${formatDate(schedule.endDate)}`
+                : `${row.startTime} – ${row.endTime}`}
+            </span>
+            {schedule && <em>{schedule.repeatType}</em>}
+          </div>
+        );
+      },
+    },
+    {
+      title: "Lần trùng gần nhất",
+      key: "nearestConflict",
+      width: 175,
+      render: (_value, row) => {
+        const minutes =
+          row.nearestConflictDurationMinutes ?? row.conflictDurationMinutes;
 
-  const totalPages = Math.max(1, Math.ceil(filteredConflicts.length / pageSize));
-  const currentItems = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredConflicts.slice(start, start + pageSize);
-  }, [filteredConflicts, currentPage, pageSize]);
+        return (
+          <div className="broadcast-conflict__cell">
+            <span>{formatConflictTime(row.nearestConflictTime)}</span>
+            {minutes > 0 && <span>Trùng {minutes} phút</span>}
+          </div>
+        );
+      },
+    },
+    {
+      title: "Thao tác",
+      key: "actions",
+      width: 195,
+      render: (_value, row) => {
+        const item = currentData?.details.get(row.broadcastId);
 
-  // Số tag thu gọn hiển thị
-  const collapsedTagCount = viewMode === "device" ? 2 : 3;
-
-  if (!isOpen) return null;
+        return (
+          <div className="broadcast-conflict__actions">
+            {item?.canCancel && canCancelByRole && (
+              <Button
+                type="link"
+                disabled={busy || needsRefresh}
+                onClick={() => setCancelTarget(item)}>
+                Hủy bản tin
+              </Button>
+            )}
+            <Button
+              type="link"
+              disabled={!item || busy}
+              onClick={() => item && setDetail(item)}>
+              Xem chi tiết
+            </Button>
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
-    <div className="conflict-modal-overlay" onClick={onClose}>
-      <div
-        className="conflict-modal-container"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          className="conflict-modal-close-btn"
-          onClick={onClose}
-          aria-label="Đóng"
-        >
-          <X size={20} />
-        </button>
-
-        <div className="conflict-modal-header">
-          <h2 className="conflict-modal-title">
-            Danh sách bản tin bị trùng lịch
-          </h2>
-          <div className="conflict-modal-alert">
-            <AlertTriangle size={20} className="conflict-modal-alert-icon" />
-            <p className="conflict-modal-alert-text">
-              Lịch phát của bản tin trùng với{" "}
-              <strong>{conflicts.length} bản tin</strong> bên dưới trên cùng thiết
-              bị. Chọn <strong>Ghi đè</strong> để phát thay vào khung giờ trùng,
-              hoặc hủy bản tin đang tạo.
-            </p>
+    <>
+      <AppModal
+        open
+        className="broadcast-conflict"
+        width={1210}
+        title="Danh sách bản tin bị trùng lịch"
+        onCancel={() => {
+          if (!busy) onClose();
+        }}
+        footer={
+          <div className="broadcast-conflict__footer">
+            <AppButton
+              variant="outline"
+              width={160}
+              disabled={busy}
+              onClick={onClose}>
+              Trở về
+            </AppButton>
+            <AppButton
+              variant="primary"
+              width={150}
+              disabled={busy || !canOverwrite}
+              onClick={() => setConfirmOverwrite(true)}>
+              Ghi đè
+            </AppButton>
           </div>
-        </div>
-
-        <div className="conflict-modal-filters">
-          <div
-            className="conflict-filter-group conflict-filter-group--facility"
-            ref={filterDropdownRef}
-          >
-            <label className="conflict-filter-label">
-              {viewMode === "device" ? "Thiết bị phát" : "Cơ sở phát"}
-            </label>
-            <div
-              className={`conflict-facility-tag-field ${
-                isFilterExpanded ? "conflict-facility-tag-field--expanded" : ""
-              }`}
-              onClick={() => {
-                if (!isFilterExpanded && filterTags.length > collapsedTagCount) {
-                  setIsFilterExpanded(true);
-                }
-              }}
-            >
-              {filterTags.slice(0, collapsedTagCount).map((tag) => (
-                <div key={tag} className="conflict-facility-tag">
-                  <span>{tag}</span>
-                  <button
-                    type="button"
-                    className="conflict-facility-tag-close"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleRemoveTag(tag);
-                    }}
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
+        }>
+        <div className="broadcast-conflict__filters">
+          <div>
+            <div className="broadcast-conflict__label">{scopeLabel}</div>
+            <div className="broadcast-conflict__tags">
+              {visibleScopes.map((name) => (
+                <Tag
+                  key={name}
+                  closable
+                  onClose={(event) => {
+                    event.preventDefault();
+                    setScopeFilter(
+                      visibleScopes.filter((item) => item !== name),
+                    );
+                    setPage(1);
+                  }}>
+                  {name}
+                </Tag>
               ))}
-              {filterTags.length > collapsedTagCount && (
-                <span
-                  className="conflict-facility-more-link"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsFilterExpanded(true);
-                  }}
-                >
-                  Xem thêm (+{filterTags.length - collapsedTagCount})
-                </span>
+              {scopeFilter !== null && (
+                <Button
+                  type="link"
+                  onClick={() => {
+                    setScopeFilter(null);
+                    setPage(1);
+                  }}>
+                  Bỏ lọc
+                </Button>
               )}
             </div>
+          </div>
 
-            {isFilterExpanded && (
-              <div className="conflict-facility-expanded-box">
-                <div className="conflict-facility-expanded-tags">
-                  {filterTags.map((tag) => (
-                    <div key={tag} className="conflict-facility-tag">
-                      <span>{tag}</span>
-                      <button
-                        type="button"
-                        className="conflict-facility-tag-close"
-                        onClick={() => handleRemoveTag(tag)}
-                      >
-                        <X size={12} />
-                      </button>
-                    </div>
+          <div className="broadcast-conflict__search">
+            <label
+              className="broadcast-conflict__label"
+              htmlFor="conflict-search">
+              Tìm kiếm
+            </label>
+            <AppSearch
+              id="conflict-search"
+              width="100%"
+              value={keyword}
+              placeholder="Nhập tên hoặc mã bản tin"
+              onChange={(value) => {
+                setKeyword(value);
+                setPage(1);
+              }}
+              allowClear
+            />
+          </div>
+        </div>
+
+        {needsRefresh && (
+          <Alert
+            type="warning"
+            showIcon
+            message="Kết quả kiểm tra cần được cập nhật."
+            action={
+              <Button loading={busy} onClick={() => void refresh()}>
+                Kiểm tra lại
+              </Button>
+            }
+          />
+        )}
+
+        <AppTable<ConflictRow>
+          rowKey="rowId"
+          dataSource={filteredRows}
+          columns={columns}
+          pagination={{ current: page, pageSize: 5, onChange: setPage }}
+          scroll={{ x: 1064 }}
+          locale={{ emptyText: "Không có bản tin phù hợp." }}
+        />
+      </AppModal>
+
+      {detail && (
+        <AppModal
+          open
+          width={650}
+          title="Chi tiết bản tin bị trùng"
+          onCancel={() => setDetail(null)}
+          footer={
+            <AppButton variant="outline" onClick={() => setDetail(null)}>
+              Đóng
+            </AppButton>
+          }>
+          <Descriptions column={1} size="small" bordered>
+            <Descriptions.Item label="Mã bản tin">
+              {detail.broadcastCode}
+            </Descriptions.Item>
+            <Descriptions.Item label="Bản tin">
+              {detail.broadcastName}
+            </Descriptions.Item>
+            <Descriptions.Item label="Cơ sở tạo">
+              {detail.facilityName || "—"}
+            </Descriptions.Item>
+            <Descriptions.Item label="Trạng thái">
+              {detail.status}
+            </Descriptions.Item>
+            <Descriptions.Item label="Lịch phát">
+              {detail.schedules.length === 0 ? (
+                "—"
+              ) : (
+                <ul className="broadcast-conflict__detail-schedules">
+                  {detail.schedules.map((schedule) => (
+                    <li key={schedule.id}>
+                      {formatDate(schedule.startDate)} –{" "}
+                      {formatDate(schedule.endDate)}
+                      {" · "}
+                      {schedule.repeatType}
+                      {schedule.repeatDays ? ` (${schedule.repeatDays})` : ""}
+                      <div>
+                        {schedule.timeSlots
+                          .map((slot) => `${slot.startTime} – ${slot.endTime}`)
+                          .join(", ")}
+                      </div>
+                    </li>
                   ))}
-                </div>
-                <div className="conflict-facility-expanded-footer">
-                  <p className="conflict-facility-count-text">
-                    Đã chọn <strong>{filterTags.length}</strong>{" "}
-                    {viewMode === "device" ? "thiết bị phát" : "cơ sở phát"}
-                  </p>
-                  <button
-                    type="button"
-                    className="conflict-facility-collapse-btn"
-                    onClick={() => setIsFilterExpanded(false)}
-                  >
-                    <span>Thu gọn</span>
-                    <ChevronUp size={16} />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="conflict-filter-group conflict-filter-group--search">
-            <label className="conflict-filter-label">Tìm kiếm</label>
-            <div className="conflict-search-input-wrap">
-              <input
-                type="text"
-                className="conflict-search-input"
-                placeholder="Nhập tên bản tin"
-                value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
-                  setCurrentPage(1);
-                }}
-              />
-              <Search size={20} className="conflict-search-icon" />
-            </div>
-          </div>
-        </div>
-
-        <div className="conflict-table-wrapper">
-          <div className="conflict-table-content">
-            <div className="conflict-table-header">
-              <div className="conflict-header-cell conflict-cell--stt">STT</div>
-              <div className="conflict-header-cell conflict-cell--title">
-                Bản tin
-              </div>
-              <div className="conflict-header-cell conflict-cell--creator">
-                Cơ sở tạo
-              </div>
-              <div className="conflict-header-cell conflict-cell--facility">
-                {viewMode === "device" ? "Thiết bị phát" : "Cơ sở phát"}
-              </div>
-              <div className="conflict-header-cell conflict-cell--time">
-                Thời gian phát
-              </div>
-              <div className="conflict-header-cell conflict-cell--conflict-time">
-                Lần trùng gần nhất
-              </div>
-              <div className="conflict-header-cell conflict-cell--action">
-                Hành động
-              </div>
-            </div>
-
-            {currentItems.map((item, idx) => (
-              <div key={item.id} className="conflict-table-row">
-                <div className="conflict-row-cell conflict-row-cell--stt">
-                  {(currentPage - 1) * pageSize + idx + 1}
-                </div>
-                <div
-                  className="conflict-row-cell conflict-row-cell--title"
-                  title={item.title}
-                >
-                  {item.title}
-                </div>
-                <div
-                  className="conflict-row-cell conflict-row-cell--creator"
-                  title={item.facilityCreated}
-                >
-                  {item.facilityCreated}
-                </div>
-                <div
-                  className="conflict-row-cell conflict-row-cell--facility"
-                  title={item.deviceBroadcast || item.facilityBroadcast}
-                >
-                  {item.deviceBroadcast || item.facilityBroadcast}
-                </div>
-                <div className="conflict-row-cell conflict-row-cell--time">
-                  <span>{item.broadcastTime}</span>
-                  <span>{item.repeatType}</span>
-                </div>
-                <div className="conflict-row-cell conflict-row-cell--conflict-time">
-                  <span className="conflict-time-point">{item.conflictTime}</span>
-                  <span className="conflict-duration-badge">
-                    {item.conflictDuration}
-                  </span>
-                </div>
-                <div className="conflict-row-cell conflict-row-cell--action">
-                  <button
-                    type="button"
-                    className="conflict-info-btn"
-                    title="Xem chi tiết"
-                    onClick={() => setSelectedConflictDetail(item)}
-                  >
-                    <Info size={20} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="conflict-pagination-bar">
-            <div className="conflict-pagination-page-size">
-              <span>Hiển thị</span>
-              <div className="conflict-page-size-box">{pageSize}</div>
-              <span>nội dung trong mỗi trang</span>
-            </div>
-
-            <div className="conflict-pagination-nav">
-              <button
-                type="button"
-                className="conflict-page-btn"
-                disabled={currentPage === 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <button
-                type="button"
-                className={`conflict-page-btn ${
-                  currentPage === 1 ? "conflict-page-btn--active" : ""
-                }`}
-                onClick={() => setCurrentPage(1)}
-              >
-                1
-              </button>
-              <button
-                type="button"
-                className={`conflict-page-btn ${
-                  currentPage === 2 ? "conflict-page-btn--active" : ""
-                }`}
-                onClick={() => setCurrentPage(2)}
-              >
-                2
-              </button>
-              <button
-                type="button"
-                className={`conflict-page-btn ${
-                  currentPage === 3 ? "conflict-page-btn--active" : ""
-                }`}
-                onClick={() => setCurrentPage(3)}
-              >
-                3
-              </button>
-              <button
-                type="button"
-                className={`conflict-page-btn ${
-                  currentPage === 4 ? "conflict-page-btn--active" : ""
-                }`}
-                onClick={() => setCurrentPage(4)}
-              >
-                4
-              </button>
-              <button
-                type="button"
-                className={`conflict-page-btn ${
-                  currentPage === 5 ? "conflict-page-btn--active" : ""
-                }`}
-                onClick={() => setCurrentPage(5)}
-              >
-                5
-              </button>
-              <span className="conflict-pagination-ellipsis">...</span>
-              <button
-                type="button"
-                className={`conflict-page-btn ${
-                  currentPage === 10 ? "conflict-page-btn--active" : ""
-                }`}
-                onClick={() => setCurrentPage(10)}
-              >
-                10
-              </button>
-              <button
-                type="button"
-                className="conflict-page-btn"
-                disabled={currentPage === totalPages}
-                onClick={() =>
-                  setCurrentPage((p) => Math.min(totalPages, p + 1))
-                }
-              >
-                <ChevronRight size={16} />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="conflict-modal-footer">
-          <div className="conflict-modal-actions">
-            <button
-              type="button"
-              className="conflict-modal-back-btn"
-              onClick={onClose}
-            >
-              Trở về
-            </button>
-            <button
-              type="button"
-              className="conflict-modal-override-btn"
-              onClick={() => onOverride(conflicts.map((c) => c.id))}
-            >
-              Ghi đè {conflicts.length} bản tin
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Mini Modal chi tiết bản tin khi bấm nút Info (i) */}
-      {selectedConflictDetail && (
-        <div
-          className="conflict-detail-overlay"
-          onClick={() => setSelectedConflictDetail(null)}
-        >
-          <div
-            className="conflict-detail-box"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="conflict-detail-header">
-              <h3 className="conflict-detail-title">Chi tiết bản tin bị trùng</h3>
-              <button
-                type="button"
-                className="conflict-detail-close-btn"
-                onClick={() => setSelectedConflictDetail(null)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="conflict-detail-body">
-              <div className="conflict-detail-row">
-                <span className="conflict-detail-label">Tên bản tin:</span>
-                <span className="conflict-detail-val font-bold text-orange">
-                  {selectedConflictDetail.title}
-                </span>
-              </div>
-              <div className="conflict-detail-row">
-                <span className="conflict-detail-label">Cơ sở tạo:</span>
-                <span className="conflict-detail-val">
-                  {selectedConflictDetail.facilityCreated}
-                </span>
-              </div>
-              <div className="conflict-detail-row">
-                <span className="conflict-detail-label">
-                  {viewMode === "device" ? "Thiết bị phát:" : "Cơ sở phát:"}
-                </span>
-                <span className="conflict-detail-val">
-                  {selectedConflictDetail.deviceBroadcast ||
-                    selectedConflictDetail.facilityBroadcast}
-                </span>
-              </div>
-              <div className="conflict-detail-row">
-                <span className="conflict-detail-label">Thời gian phát:</span>
-                <span className="conflict-detail-val">
-                  {selectedConflictDetail.broadcastTime} ({selectedConflictDetail.repeatType})
-                </span>
-              </div>
-              <div className="conflict-detail-row">
-                <span className="conflict-detail-label">Lần trùng gần nhất:</span>
-                <span className="conflict-detail-val">
-                  {selectedConflictDetail.conflictTime}
-                </span>
-              </div>
-              <div className="conflict-detail-row">
-                <span className="conflict-detail-label">Thời lượng trùng:</span>
-                <span className="conflict-detail-val font-semibold text-danger">
-                  {selectedConflictDetail.conflictDuration}
-                </span>
-              </div>
-            </div>
-            <div className="conflict-detail-footer">
-              <button
-                type="button"
-                className="conflict-modal-back-btn"
-                style={{ height: 36, width: 100, fontSize: 14 }}
-                onClick={() => setSelectedConflictDetail(null)}
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-        </div>
+                </ul>
+              )}
+            </Descriptions.Item>
+          </Descriptions>
+        </AppModal>
       )}
-    </div>
+
+      {cancelTarget && (
+        <AppConfirmModal
+          open
+          type="delete"
+          className="broadcast-action-confirm"
+          icon={<X size={42} strokeWidth={2} />}
+          title="Xác nhận hủy bản tin"
+          description="Bản tin bạn chọn sẽ bị hủy"
+          confirmText="Đồng ý"
+          confirmLoading={busy}
+          onConfirm={() => void handleCancelBroadcast()}
+          onCancel={() => setCancelTarget(null)}
+        />
+      )}
+
+      {confirmOverwrite && (
+        <AppConfirmModal
+          open
+          type="security"
+          showIcon={false}
+          title="Xác nhận ghi đè lịch phát"
+          description="Ghi đè sẽ thay đổi lịch phát hiện có trên các thiết bị trùng. Bạn có muốn tiếp tục?"
+          confirmText="Ghi đè"
+          cancelText="Trở về"
+          confirmLoading={busy}
+          confirmDisabled={!canOverwrite}
+          onConfirm={() => void handleOverwrite()}
+          onCancel={() => setConfirmOverwrite(false)}
+        />
+      )}
+    </>
   );
-};
+}
 
 export default BroadcastConflictModal;

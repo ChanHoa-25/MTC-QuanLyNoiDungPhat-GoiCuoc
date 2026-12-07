@@ -66,11 +66,21 @@ export const broadcastApi = {
   // USR-BRD-11: Lấy danh sách bản tin cơ sở con
   getSubFacilityBroadcasts: async (
     parentFacilityId: string,
-    params?: { search?: string; pageIndex?: number; pageSize?: number },
+    params?: Pick<GetBroadcastListParams, "search" | "status" | "broadcastType" | "pageIndex" | "pageSize" | "startDateFrom" | "startDateTo">,
   ): Promise<PagedResult<BroadcastListResponseDto>> => {
     const response = await axiosInstance.get<BroadcastListApiResponse>(
       `/Broadcasts/sub-facilities/${encodeURIComponent(parentFacilityId)}`,
       { params },
+    );
+    return checkResult(response.data);
+  },
+
+  getSubFacilityBroadcastDetail: async (
+    parentFacilityId: string,
+    broadcastId: string,
+  ): Promise<BroadcastDetailResponseDto> => {
+    const response = await axiosInstance.get<BroadcastDetailApiResponse>(
+      `/Broadcasts/sub-facilities/${encodeURIComponent(parentFacilityId)}/${encodeURIComponent(broadcastId)}`,
     );
     return checkResult(response.data);
   },
@@ -127,10 +137,12 @@ export const broadcastApi = {
   approve: async (
     id: string,
     data: ApproveBroadcastDto,
+    requestingFacilityId?: string,
   ): Promise<BroadcastDetailResponseDto> => {
     const response = await axiosInstance.post<BroadcastDetailApiResponse>(
       `/Broadcasts/${encodeURIComponent(id)}/approve`,
       data,
+      { params: requestingFacilityId ? { requestingFacilityId } : undefined },
     );
     return checkResult(response.data);
   },
@@ -139,10 +151,12 @@ export const broadcastApi = {
   reject: async (
     id: string,
     data: RejectBroadcastDto,
+    requestingFacilityId?: string,
   ): Promise<BroadcastDetailResponseDto> => {
     const response = await axiosInstance.post<BroadcastDetailApiResponse>(
       `/Broadcasts/${encodeURIComponent(id)}/reject`,
       data,
+      { params: requestingFacilityId ? { requestingFacilityId } : undefined },
     );
     return checkResult(response.data);
   },
@@ -165,19 +179,25 @@ export const broadcastApi = {
   pause: async (
     id: string,
     data: PauseBroadcastDto,
+    requestingFacilityId?: string,
   ): Promise<BroadcastDetailResponseDto> => {
     const response = await axiosInstance.post<BroadcastDetailApiResponse>(
       `/Broadcasts/${encodeURIComponent(id)}/pause`,
       data,
+      { params: requestingFacilityId ? { requestingFacilityId } : undefined },
     );
     return checkResult(response.data);
   },
 
   // USR-BRD-10: Tiếp tục phát sóng
-  resume: async (id: string): Promise<BroadcastDetailResponseDto> => {
+  resume: async (
+    id: string,
+    requestingFacilityId?: string,
+  ): Promise<BroadcastDetailResponseDto> => {
     const response = await axiosInstance.post<BroadcastDetailApiResponse>(
       `/Broadcasts/${encodeURIComponent(id)}/resume`,
       {},
+      { params: requestingFacilityId ? { requestingFacilityId } : undefined },
     );
     return checkResult(response.data);
   },
@@ -197,6 +217,17 @@ export const broadcastApi = {
     const response = await axiosInstance.post<
       ApiResponse<BroadcastScheduleDto>
     >(`/Broadcasts/${encodeURIComponent(broadcastId)}/schedules`, data);
+    return checkResult(response.data);
+  },
+
+  updateSchedule: async (
+    scheduleId: string,
+    data: CreateBroadcastScheduleDto,
+  ): Promise<BroadcastScheduleDto> => {
+    const response = await axiosInstance.put<ApiResponse<BroadcastScheduleDto>>(
+      `/Broadcasts/schedules/${encodeURIComponent(scheduleId)}`,
+      data,
+    );
     return checkResult(response.data);
   },
 

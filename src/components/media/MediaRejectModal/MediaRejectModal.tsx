@@ -11,6 +11,7 @@ interface MediaRejectModalProps {
   open: boolean;
   loading?: boolean;
   subject?: string;
+  className?: string;
   onCancel: () => void;
   onConfirm: (reason: string) => Promise<void>;
 }
@@ -18,6 +19,7 @@ function MediaRejectModal({
   open,
   loading = false,
   subject = "media",
+  className = "",
   onCancel,
   onConfirm,
 }: MediaRejectModalProps) {
@@ -82,7 +84,7 @@ function MediaRejectModal({
       width={500}
       onConfirm={handleConfirm}
       onCancel={handleCancel}
-      className="media-reject-modal"
+      className={["media-reject-modal", className].filter(Boolean).join(" ")}
     />
   );
 }

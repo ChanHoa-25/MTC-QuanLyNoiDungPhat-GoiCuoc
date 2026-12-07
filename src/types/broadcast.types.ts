@@ -1,11 +1,113 @@
 import type { ApiResponse } from "./api.types";
-import type {
-  ApprovalStatus,
-  BroadcastItem,
-  BroadcastStatus,
-  BroadcastType,
-  RepeatType,
-} from "../pages/broadcasts/data/broadcasts.mock";
+
+export type BroadcastType = "priority" | "normal";
+
+export type ApprovalStatus = "pending" | "approved" | "rejected";
+
+export type BroadcastStatus =
+  | "playing"
+  | "paused"
+  | "waiting"
+  | "finished"
+  | "not-playing"
+  | "scheduled"
+  | "cancelled";
+
+export type RepeatType = "none" | "daily" | "weekly" | "monthly";
+
+export interface BroadcastSource {
+  id: string;
+  name: string;
+  description?: string;
+  qualities: Array<"4K" | "2K" | "FHD" | "HD">;
+  duration: string;
+}
+
+export interface BroadcastFacility {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
+export interface BroadcastDevice {
+  id: string;
+  name: string;
+  facility: string;
+  address: string;
+}
+
+export interface BroadcastTimeSlot {
+  startTime: string;
+  endTime: string;
+  times: number;
+}
+
+export interface BroadcastItem {
+  id: string;
+  code: string;
+  title: string;
+  type: BroadcastType;
+  approvalStatus: ApprovalStatus;
+  broadcastStatus: BroadcastStatus;
+  repeatType: RepeatType;
+  startDate: string;
+  endDate: string;
+  startTime: string;
+  endTime: string;
+  facility: string;
+  creator: string;
+  isChildFacility: boolean;
+  category?: string;
+  sourceType?: string;
+  sourceName?: string;
+  rejectReason?: string;
+
+  facilityDisplay?: "tags" | "devices";
+  facilities?: BroadcastFacility[];
+  devices?: BroadcastDevice[];
+
+  sources?: BroadcastSource[];
+
+  broadcastMode?: string;
+  timeSlots?: BroadcastTimeSlot[];
+  repeatDays?: string[];
+
+  canEdit?: boolean;
+  canDelete?: boolean;
+  canApprove?: boolean;
+  canReject?: boolean;
+  canCancel?: boolean;
+  canPause?: boolean;
+  canResume?: boolean;
+}
+
+export const typeLabels: Record<BroadcastType, string> = {
+  priority: "Tin ưu tiên",
+  normal: "Tin thường",
+};
+
+export const approvalLabels: Record<ApprovalStatus, string> = {
+  pending: "Chờ duyệt",
+  approved: "Đã duyệt",
+  rejected: "Từ chối duyệt",
+};
+
+export const broadcastLabels: Record<BroadcastStatus, string> = {
+  playing: "Đang phát",
+  paused: "Tạm ngưng",
+  waiting: "Chờ phát",
+  finished: "Đã kết thúc",
+  "not-playing": "Chưa phát",
+  scheduled: "Sắp tới lịch",
+  cancelled: "Đã hủy",
+};
+
+export const repeatLabels: Record<RepeatType, string> = {
+  none: "Không lặp",
+  daily: "Hằng ngày",
+  weekly: "Ngày trong tuần",
+  monthly: "Ngày trong tháng",
+};
 
 export interface PagedResult<T> {
   items: T[];
@@ -35,6 +137,10 @@ export interface BroadcastListResponseDto {
   approvedBy: string | null;
   createdAt: string;
   totalSchedules: number;
+  broadcastDates?: string | null;
+  broadcastTimes?: string | null;
+  createdBy?: string | null;
+  createdByName?: string | null;
   canEdit: boolean;
   canDelete: boolean;
   canApprove: boolean;
@@ -181,6 +287,8 @@ export interface CheckConflictRequestDto {
   deviceIds?: string[];
   startDate: string;
   endDate: string;
+  repeatType?: string | null;
+  repeatDays?: string | null;
   timeSlots: CreateBroadcastTimeSlotDto[];
   excludeBroadcastId?: string;
 }
@@ -200,6 +308,8 @@ export interface ConflictingBroadcastItemDto {
   conflictStartDate: string;
   conflictEndDate: string;
   conflictDurationMinutes: number;
+  nearestConflictTime?: string | null;
+  nearestConflictDurationMinutes?: number;
 }
 
 export interface ConflictCheckResultDto {
@@ -289,12 +399,17 @@ export function mapBroadcastTypeToUi(
 }
 
 export function mapRepeatTypeToUi(repeat?: string | null): RepeatType {
-  switch (repeat) {
-    case "Hàng ngày":
+  switch (repeat?.trim().toLocaleLowerCase("vi")) {
+    case "hàng ngày":
+    case "lặp hàng ngày":
       return "daily";
-    case "Hàng tuần":
+    case "hàng tuần":
+    case "theo tuần":
+    case "lặp theo tuần":
       return "weekly";
-    case "Hàng tháng":
+    case "hàng tháng":
+    case "theo tháng":
+    case "lặp theo tháng":
       return "monthly";
     case "Không lặp":
     default:
@@ -302,10 +417,22 @@ export function mapRepeatTypeToUi(repeat?: string | null): RepeatType {
   }
 }
 
+export interface BroadcastListItem extends BroadcastItem {
+  broadcastTimes?: string;
+  scheduleRepeatType?: RepeatType;
+}
+
+function parseBroadcastListDate(value?: string): string {
+  const match = value?.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : "";
+}
+
 export function mapDtoToBroadcastItem(
   dto: BroadcastListResponseDto,
-): BroadcastItem {
+): BroadcastListItem {
   const { approvalStatus, broadcastStatus } = mapStatusToUi(dto.status);
+  const [startDate, endDate] = dto.broadcastDates?.split(" - ") ?? [];
+  const broadcastTimes = dto.broadcastTimes?.trim();
   return {
     id: dto.id,
     code: dto.broadcastCode || "",
@@ -314,12 +441,13 @@ export function mapDtoToBroadcastItem(
     approvalStatus,
     broadcastStatus,
     repeatType: "none",
-    startDate: dto.createdAt ? dto.createdAt.slice(0, 10) : "",
-    endDate: "",
+    startDate: parseBroadcastListDate(startDate),
+    endDate: parseBroadcastListDate(endDate),
     startTime: "",
     endTime: "",
+    broadcastTimes: broadcastTimes && broadcastTimes !== "-" ? broadcastTimes : undefined,
     facility: dto.facilityName || "",
-    creator: dto.approvedBy || "Người tạo",
+    creator: dto.createdBy ? dto.createdByName?.trim() || "-" : "-",
     isChildFacility: dto.isFromParent,
     sourceType: dto.contentType,
     canEdit: dto.canEdit,
@@ -332,11 +460,23 @@ export function mapDtoToBroadcastItem(
   };
 }
 
+export interface BroadcastDetailItem extends BroadcastItem {
+  schedules: BroadcastScheduleDto[];
+}
+
 export function mapDetailDtoToBroadcastItem(
   dto: BroadcastDetailResponseDto,
-): BroadcastItem {
+): BroadcastDetailItem {
   const { approvalStatus, broadcastStatus } = mapStatusToUi(dto.status);
-  const firstSchedule = dto.schedules?.[0];
+  const schedules = (dto.schedules ?? []).slice().sort(
+    (a, b) => Date.parse(a.startDate) - Date.parse(b.startDate),
+  );
+  const firstSchedule = schedules[0];
+  const devices = new Map(
+    schedules.flatMap((schedule) => schedule.devices ?? []).map((device) => [device.deviceId, device]),
+  );
+  const sourceName = dto.mediaName || dto.playlistName || undefined;
+  const sourceId = dto.mediaId || dto.playlistId;
   const firstSlot = firstSchedule?.timeSlots?.[0];
 
   return {
@@ -349,32 +489,32 @@ export function mapDetailDtoToBroadcastItem(
     repeatType: firstSchedule
       ? mapRepeatTypeToUi(firstSchedule.repeatType)
       : "none",
-    startDate: firstSchedule?.startDate
-      ? firstSchedule.startDate.slice(0, 10)
-      : dto.createdAt
-        ? dto.createdAt.slice(0, 10)
-        : "",
+    startDate: firstSchedule?.startDate?.slice(0, 10) || "",
     endDate: firstSchedule?.endDate ? firstSchedule.endDate.slice(0, 10) : "",
     startTime: firstSlot?.startTime ? firstSlot.startTime.slice(0, 5) : "",
     endTime: firstSlot?.endTime ? firstSlot.endTime.slice(0, 5) : "",
     facility: dto.facilityName || "",
-    creator: dto.approvedBy || "Người tạo",
+    creator: "-",
     isChildFacility: dto.isFromParent,
     sourceType: dto.contentType,
-    sourceName: dto.mediaName || dto.playlistName || undefined,
+    sourceName,
+    sources: sourceId && sourceName
+      ? [{ id: sourceId, name: sourceName, qualities: [], duration: "-" }]
+      : [],
+    broadcastMode: dto.playMode || undefined,
+    schedules,
     rejectReason: dto.rejectionReason || undefined,
-    devices:
-      firstSchedule?.devices?.map((d) => ({
-        id: d.deviceId,
-        name: d.deviceName || d.deviceCode || "Thiết bị",
-        facility: dto.facilityName || "",
-        address: d.deviceStatus || "",
-      })) || [],
+    devices: Array.from(devices.values(), (device) => ({
+      id: device.deviceId,
+      name: device.deviceName || device.deviceCode || "—",
+      facility: "",
+      address: "",
+    })),
     timeSlots:
       firstSchedule?.timeSlots?.map((t) => ({
         startTime: t.startTime ? t.startTime.slice(0, 5) : "",
         endTime: t.endTime ? t.endTime.slice(0, 5) : "",
-        times: 1,
+        times: t.repeatCount ?? 1,
       })) || [],
     canEdit: dto.canEdit,
     canDelete: dto.canDelete,

@@ -70,8 +70,8 @@ import FacilityMediaDetail from "../pages/facilities/FacilityMedia/FacilityMedia
 import SourcePlaylistDetail from "../pages/sources/playlists/SourcePlaylistDetail";
 import BroadcastPage from "../pages/broadcasts/BroadcastPage";
 import CreateBroadcastPage from "../pages/broadcasts/CreateBroadcast/CreateBroadcast";
+import EditBroadcastPage from "../pages/broadcasts/CreateBroadcast/EditBroadcast";
 import BroadcastDetailPage from "../pages/broadcasts/BroadcastDetailPage/BroadcastDetailPage";
-import BroadcastApprovalPage from "../pages/broadcasts/BroadcastApprovalPage";
 import DashboardSystemUser from "../pages/system-user/dashboard/DashboardPage";
 import OrganizationsPage from "../pages/system-user/organizations/OrganizationsPage";
 import NotificationsPage from "../pages/system-user/notifications";
@@ -359,8 +359,12 @@ export const routes: RouteObject[] = [
                 element: <CreateBroadcastPage />,
               },
               {
-                path: "/broadcasts/:id/approve",
-                element: <BroadcastApprovalPage />,
+                path: "/broadcasts/:id/edit",
+                element: <EditBroadcastPage />,
+              },
+              {
+                path: ROUTES.BROADCAST_APPROVE,
+                element: <Navigate to={ROUTES.BROADCASTS} replace />,
               },
               {
                 path: "/broadcasts/:id",

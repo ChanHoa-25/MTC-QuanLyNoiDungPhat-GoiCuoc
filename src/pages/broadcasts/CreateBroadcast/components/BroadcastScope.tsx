@@ -1,144 +1,194 @@
-import { useMemo } from "react";
-import type { Key } from "react";
-import { message } from "antd";
+import { useMemo, useState } from "react";
 import type { TableColumnsType } from "antd";
 import { Info, SquarePen } from "lucide-react";
 
+import AppIconButton from "../../../../components/common/AppIconButton";
 import AppSearch from "../../../../components/common/AppSearch";
 import AppTable from "../../../../components/common/AppTable";
-import AppTableActions from "../../../../components/common/AppTableActions";
-import AppIconButton from "../../../../components/common/AppIconButton";
 
-import { broadcastDevicesMock } from "../../data/createBroadcast.mock";
+import DeviceBroadcastHistoryModal from "./DeviceBroadcastHistoryModal";
 
-import type { BroadcastDevice } from "../../data/createBroadcast.mock";
+export interface BroadcastDevice {
+  id: string;
+  name: string;
+  facilityId: string;
+  facility: string;
+  address: string;
+}
 
 interface BroadcastScopeProps {
-  deviceIds: Key[];
-  onDeviceIdsChange: (values: Key[]) => void;
-
+  devices: BroadcastDevice[];
+  loading?: boolean;
+  showTitle?: boolean;
+  disabled?: boolean;
+  checkedDeviceIds: string[];
+  onCheckedDeviceIdsChange: (ids: string[]) => void;
+  error?: string;
   deviceKeyword: string;
   onDeviceKeywordChange: (value: string) => void;
-
   onOpenDeviceModal: () => void;
 }
 
 function BroadcastScope({
-  deviceIds,
-  onDeviceIdsChange,
+  devices,
+  loading = false,
+  showTitle = true,
+  disabled = false,
+  checkedDeviceIds,
+  onCheckedDeviceIdsChange,
+  error,
   deviceKeyword,
   onDeviceKeywordChange,
   onOpenDeviceModal,
 }: BroadcastScopeProps) {
-  // Lọc thiết bị theo từ khóa tìm kiếm
+  const [detailId, setDetailId] = useState<string | null>(null);
+
   const filteredDevices = useMemo(() => {
-    const keyword = deviceKeyword.trim().toLowerCase();
+    const keyword = deviceKeyword.trim().toLocaleLowerCase("vi");
 
     if (!keyword) {
-      return broadcastDevicesMock;
+      return devices;
     }
 
-    return broadcastDevicesMock.filter((item) =>
-      [item.name, item.facility, item.address]
-        .join(" ")
-        .toLowerCase()
-        .includes(keyword),
+    return devices.filter(({ name, facility, address }) =>
+      [name, facility, address].some((value) =>
+        value.toLocaleLowerCase("vi").includes(keyword),
+      ),
     );
-  }, [deviceKeyword]);
+  }, [devices, deviceKeyword]);
 
-  // Cấu hình các cột trong bảng thiết bị
-  const deviceColumns: TableColumnsType<BroadcastDevice> = [
+  const detailDevice = devices.find(({ id }) => id === detailId);
+
+  const columns: TableColumnsType<BroadcastDevice> = [
     {
       title: "STT",
       key: "index",
-      width: 50,
-      render: (_, __, index) => index + 1,
+      width: 55,
+      align: "center",
+      render: (_value, _record, index) => index + 1,
     },
     {
       title: "Thiết bị",
       dataIndex: "name",
       key: "name",
-      width: 110,
+      width: 112,
+      ellipsis: true,
+      render: (name: string) => name || "—",
     },
     {
       title: "Cơ sở lắp đặt",
       dataIndex: "facility",
       key: "facility",
-      width: 120,
+      width: 126,
+      ellipsis: true,
+      render: (facility: string) => facility || "—",
     },
     {
       title: "Địa chỉ lắp đặt",
       dataIndex: "address",
       key: "address",
+      render: (address: string) => (
+        <span
+          title={address || undefined}
+          style={{
+            display: "-webkit-box",
+            WebkitBoxOrient: "vertical",
+            WebkitLineClamp: 2,
+            overflow: "hidden",
+            overflowWrap: "anywhere",
+          }}>
+          {address || "—"}
+        </span>
+      ),
     },
     {
       title: "",
-      key: "actions",
-      width: 50,
-      render: (_, record) => (
-        <AppTableActions
-          actions={[
-            {
-              key: "info",
-              icon: <Info />,
-              tooltip: "Thông tin thiết bị",
-              onClick: () => message.info(record.name),
-            },
-          ]}
+      key: "detail",
+      width: 52,
+      align: "center",
+      render: (_value, device) => (
+        <AppIconButton
+          aria-label={`Xem lịch sử phát của ${device.name}`}
+          tooltip="Xem lịch sử phát"
+          icon={<Info size={22} color="#f26d21" />}
+          size={32}
+          iconSize={22}
+          onClick={() => setDetailId(device.id)}
         />
       ),
     },
   ];
 
   return (
-    <section className="create-broadcast__section">
-      <h2>4. Phạm vi phát</h2>
+    <section className={showTitle ? "create-broadcast__section create-broadcast__scope-section" : undefined}>
+      {showTitle && <h2>4. Phạm vi phát</h2>}
 
-      {/* Tìm kiếm và mở popup chọn thiết bị */}
       <div className="create-broadcast__device-search">
         <AppSearch
           width="100%"
           value={deviceKeyword}
-          placeholder="Nhập tên nguồn thông tin"
+          aria-label="Tìm thiết bị trong phạm vi phát"
+          placeholder="Nhập tên thiết bị, cơ sở hoặc địa chỉ"
           onChange={onDeviceKeywordChange}
           onSearch={onDeviceKeywordChange}
           allowClear
+          disabled={loading}
         />
 
         <AppIconButton
-          icon={<SquarePen size={20} />}
+          aria-label="Mở hộp chọn thiết bị"
           tooltip="Chọn thiết bị phát"
+          icon={<SquarePen size={22} />}
           size={44}
-          iconSize={20}
+          iconSize={22}
+          style={{ width: 72 }}
           className="create-broadcast__outline-icon"
           onClick={onOpenDeviceModal}
+          disabled={loading || disabled}
         />
       </div>
 
-      {/* Bảng danh sách thiết bị */}
       <div className="create-broadcast__table-wrap">
         <AppTable<BroadcastDevice>
           rowKey="id"
           className="create-broadcast__device-table"
-          columns={deviceColumns}
+          columns={columns}
           dataSource={filteredDevices}
+          loading={loading}
           pagination={false}
           size="small"
-          scroll={{ x: 650 }}
+          scroll={{ x: 580 }}
           selectable
-          showSelectedCount={false}
           rowSelection={{
-            selectedRowKeys: deviceIds,
+            selectedRowKeys: checkedDeviceIds,
             preserveSelectedRowKeys: true,
-            onChange: (keys) => onDeviceIdsChange([...keys]),
+            onChange: (keys) => onCheckedDeviceIdsChange(keys.map(String)),
+            getCheckboxProps: () => ({ disabled: loading || disabled }),
+          }}
+          showSelectedCount={false}
+          locale={{
+            emptyText:
+              devices.length > 0
+                ? "Không tìm thấy thiết bị phù hợp"
+                : "Chưa chọn thiết bị phát",
           }}
         />
       </div>
 
-      {/* Số lượng thiết bị đã chọn */}
-      <div className="create-broadcast__selection-count">
-        Đã chọn {deviceIds.length} thiết bị
-      </div>
+      {error && (
+        <div className="create-broadcast__field-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      {detailDevice && (
+        <DeviceBroadcastHistoryModal
+          key={detailDevice.id}
+          deviceId={detailDevice.id}
+          deviceName={detailDevice.name}
+          onClose={() => setDetailId(null)}
+        />
+      )}
     </section>
   );
 }
