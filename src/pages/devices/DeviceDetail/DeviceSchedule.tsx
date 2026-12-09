@@ -83,7 +83,7 @@ function mapBroadcastSchedules(
   const status = (broadcast.status ?? "").toLowerCase();
   const mappedStatus = status.includes("play") || status.includes("đang phát")
     ? "playing"
-    : status.includes("finish") || status.includes("hoàn thành")
+    : status.includes("finish") || status.includes("hoàn thành") || status === "đã kết thúc"
       ? "completed"
       : "scheduled";
 
@@ -122,8 +122,8 @@ function mapBroadcastSchedules(
   });
 }
 
-const START_HOUR = 6;
-const END_HOUR = 14;
+const START_HOUR = 0;
+const END_HOUR = 24;
 const MIN_HOUR_WIDTH = 100;
 const CATEGORY_WIDTH = 150;
 
@@ -229,8 +229,7 @@ function DeviceSchedule({ deviceId }: DeviceScheduleProps) {
       try {
         const firstPage = await broadcastApi.getList({
           deviceId,
-          fromDate: `${rangeStart}T00:00:00`,
-          toDate: `${rangeEnd}T23:59:59`,
+          startDateTo: `${rangeEnd}T00:00:00Z`,
           pageIndex: 1,
           pageSize: 100,
         });
@@ -240,8 +239,7 @@ function DeviceSchedule({ deviceId }: DeviceScheduleProps) {
           pages.push(
             await broadcastApi.getList({
               deviceId,
-              fromDate: `${rangeStart}T00:00:00`,
-              toDate: `${rangeEnd}T23:59:59`,
+              startDateTo: `${rangeEnd}T00:00:00Z`,
               pageIndex,
               pageSize: 100,
             }),
@@ -447,7 +445,7 @@ function DeviceSchedule({ deviceId }: DeviceScheduleProps) {
                     left: (hour - START_HOUR) * hourWidth,
                     width: hour === END_HOUR ? undefined : hourWidth,
                   }}>
-                  {hour}:00
+                  {String(hour).padStart(2, "0")}:00
                 </span>
               ))}
             </div>

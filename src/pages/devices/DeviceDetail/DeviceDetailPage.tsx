@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { isAxiosError } from "axios";
 import { useNavigate, useParams } from "react-router-dom";
 import { message } from "antd";
 import dayjs from "dayjs";
@@ -6,6 +7,10 @@ import dayjs from "dayjs";
 import { ROUTES } from "../../../constants/route.constants";
 
 import { useDevices } from "../../../contexts/DeviceContext";
+import { useFacility } from "../../../contexts/FacilityContext";
+import { flattenFacilities } from "../../facilities/utils/facility.utils";
+import { toDeviceView } from "../utils/deviceAdapter";
+import type { DeviceResponse } from "../../../types/device.types";
 import { usePermission } from "../../../contexts/PermissionContext";
 
 import AppButton from "../../../components/common/AppButton";
@@ -49,11 +54,14 @@ function isDeviceDetailTab(key: string): key is DeviceDetailTab {
 }
 
 function DeviceDetailPage() {
-  const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
+  return <DeviceDetailContent key={id} id={id} />;
+}
 
-  // Lấy dữ liệu thiết bị từ DeviceContext
-  const { getDeviceById, loading: devicesLoading } = useDevices();
+function DeviceDetailContent({ id }: { id?: string }) {
+  const navigate = useNavigate();
+  const { getDeviceById } = useDevices();
+  const { facilities } = useFacility();
   const { hasPermission } = usePermission();
   const canManageDevices = hasPermission("DEVICE_MANAGE");
 
@@ -64,8 +72,48 @@ function DeviceDetailPage() {
   const [activationCode, setActivationCode] =
     useState<DeviceActivationCodeResponse | null>(null);
 
-  // Lấy thông tin thiết bị theo ID trên URL
-  const device = id ? getDeviceById(id) : undefined;
+  const [snapshot, setSnapshot] = useState<DeviceResponse | null>(null);
+  const [devicesLoading, setDevicesLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setSnapshot(null);
+    setLoadError("");
+    if (!id) {
+      setLoadError("Không xác định được thiết bị.");
+      setDevicesLoading(false);
+      return;
+    }
+    setDevicesLoading(true);
+    void deviceApi.getById(id, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (!result || result.id !== id) throw new Error("Dữ liệu thiết bị không hợp lệ.");
+        setSnapshot(result);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const status = isAxiosError(error) ? error.response?.status : undefined;
+        setLoadError(status === 403 ? "Bạn không có quyền xem thiết bị này."
+          : status === 404 ? "Thiết bị không tồn tại hoặc đã bị xóa."
+          : "Không thể tải thông tin thiết bị.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDevicesLoading(false);
+      });
+    return () => controller.abort();
+  }, [id, retry]);
+
+  const cached = id ? getDeviceById(id) : undefined;
+  const facilityName = snapshot
+    ? flattenFacilities(facilities).find((facility) => facility.id === snapshot.facilityId)?.facilityName
+      ?? (cached?.facilityId === snapshot.facilityId ? cached.facilityName : "") : "";
+  const supplierPhone = snapshot && cached?.apiSnapshot &&
+    cached.apiSnapshot.deviceVendorId === snapshot.deviceVendorId &&
+    cached.apiSnapshot.vendorName === snapshot.vendorName ? cached.supplierPhone : "";
+  const device = snapshot ? toDeviceView(snapshot, facilityName, supplierPhone) : undefined;
 
   // Chuyển tab
   const handleTabChange = (key: string) => {
@@ -104,7 +152,7 @@ function DeviceDetailPage() {
   };
 
   // Kiểm tra thiết bị có tồn tại không
-  if (!device && devicesLoading) {
+  if (devicesLoading) {
     return (
       <div className="device-detail-page">
         <div className="device-detail-page__panel">
@@ -118,12 +166,13 @@ function DeviceDetailPage() {
     return (
       <div className="device-detail-page">
         <div className="device-detail-page__panel">
-          <h2>Không tìm thấy thiết bị</h2>
-
-          <p>
-            Thiết bị không tồn tại hoặc không có trong danh sách dữ liệu hiện
-            tại.
-          </p>
+          <h2>Không thể hiển thị thiết bị</h2>
+          <p role="alert">{loadError || "Không tìm thấy thiết bị."}</p>
+          {id && (
+            <AppButton variant="outline" width="auto" onClick={() => setRetry((n) => n + 1)}>
+              Thử lại
+            </AppButton>
+          )}
 
           <AppButton
             variant="primary"
