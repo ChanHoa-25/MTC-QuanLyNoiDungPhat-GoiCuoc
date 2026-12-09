@@ -39,6 +39,7 @@ interface MediaBroadcastListProps {
   onDeleteSelected?: (ids: string[]) => void | Promise<void>;
   onEdit?: (item: BroadcastItem) => void;
   onView?: (item: BroadcastItem) => void;
+  readOnly?: boolean;
 }
 
 const PAGE_SIZE = 10;
@@ -77,6 +78,7 @@ function MediaBroadcastList({
   onDeleteSelected,
   onEdit,
   onView,
+  readOnly = false,
 }: MediaBroadcastListProps) {
   // Không có data: giữ demo cũ của Facility. data=[]: hiển thị danh sách rỗng.
   const broadcasts = useMemo(() => data ?? [], [data]);
@@ -280,7 +282,7 @@ function MediaBroadcastList({
       render: (_: unknown, record: BroadcastItem) => (
         <AppTableActions
           actions={[
-            ...(record.approvalStatus === "Chờ duyệt"
+            ...(!readOnly && record.approvalStatus === "Chờ duyệt"
               ? [
                   {
                     key: "edit",
@@ -399,7 +401,7 @@ function MediaBroadcastList({
         </AppFilterField>
       </AppFilter>
 
-      {hasSelection && (
+      {!readOnly && hasSelection && (
         <div className="media-broadcast-list__selection">
           <Checkbox
             checked={allCurrentPageSelected}
@@ -431,7 +433,7 @@ function MediaBroadcastList({
         dataSource={filteredData}
         selectable
         showSelectedCount={false}
-        rowSelection={{
+        rowSelection={readOnly ? undefined : {
           selectedRowKeys,
           preserveSelectedRowKeys: false,
           onChange: (keys) => setSelectedRowKeys([...keys]),

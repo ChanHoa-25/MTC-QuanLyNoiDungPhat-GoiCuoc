@@ -22,6 +22,8 @@ export interface SharedFacility {
 interface MediaSharedFacilitiesProps {
   mediaId: string;
   data?: SharedFacility[];
+  hasShareDetails?: boolean;
+  emptyText?: string;
 }
 
 const PAGE_SIZE = 10;
@@ -41,7 +43,7 @@ const columns: ColumnsType<SharedFacility> = [
     render: (value: string | null) =>
       value && dayjs(value).isValid()
         ? dayjs(value).format("DD/MM/YYYY HH:mm:ss")
-        : "-",
+        : "—",
   },
   {
     title: "Trạng thái tiếp nhận",
@@ -55,12 +57,12 @@ const columns: ColumnsType<SharedFacility> = [
           label={value}
         />
       ) : (
-        "-"
+        "—"
       ),
   },
 ];
 
-function MediaSharedFacilities({ mediaId, data }: MediaSharedFacilitiesProps) {
+function MediaSharedFacilities({ mediaId, data, hasShareDetails = true, emptyText }: MediaSharedFacilitiesProps) {
   // Chỉ dùng demo khi không truyền data; data=[] phải hiển thị danh sách rỗng.
   const facilities = useMemo(() => data ?? [], [data]);
 
@@ -121,6 +123,7 @@ function MediaSharedFacilities({ mediaId, data }: MediaSharedFacilitiesProps) {
           <AppDateRangePicker
             width="100%"
             value={dates}
+            disabled={!hasShareDetails}
             onChange={(value) => {
               setDates(value);
               setCurrentPage(1);
@@ -133,6 +136,7 @@ function MediaSharedFacilities({ mediaId, data }: MediaSharedFacilitiesProps) {
           <AppSelect
             width="100%"
             value={status}
+            disabled={!hasShareDetails}
             onChange={(value) => {
               setStatus(value);
               setCurrentPage(1);
@@ -170,7 +174,7 @@ function MediaSharedFacilities({ mediaId, data }: MediaSharedFacilitiesProps) {
           total: filteredData.length,
           onChange: setCurrentPage,
         }}
-        locale={{ emptyText: "Không có cơ sở phù hợp" }}
+        locale={{ emptyText: facilities.length === 0 && emptyText ? emptyText : "Không có cơ sở phù hợp" }}
       />
     </div>
   );

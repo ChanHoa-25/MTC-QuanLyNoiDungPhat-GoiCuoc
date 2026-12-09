@@ -1,95 +1,95 @@
-import { useEffect, useState } from "react";
-import { Checkbox } from "antd";
+import { useEffect, useRef, useState } from "react";
+import { Alert, Checkbox } from "antd";
 import { UpOutlined, DownOutlined } from "@ant-design/icons";
 
 import AppModal from "../../../../components/common/AppModal";
 import AppButton from "../../../../components/common/AppButton";
 import AppStatusTag from "../../../../components/common/AppStatusTag";
 
+import mediaApi from "../../../../api/mediaApi";
+import { authStorage } from "../../../../utils/authStorage";
+import type { Facility } from "../../types/facility.types";
+import type { FacilityMediaItem } from "../../types/facilityMedia.types";
 import "./FacilitiesShareModal.css";
 
-interface ShareFacility {
-  id: string;
-  name: string;
-}
-
-interface ShareChannelInfo {
-  name: string;
-  relayChannel: string;
-  fmChannel: string;
-  managingFacility: string;
-  active: boolean;
-  description: string;
-}
-
 interface FacilitiesShareModalProps {
-  open: boolean;
+  media: FacilityMediaItem;
+  facility: Facility;
   onCancel: () => void;
-  onShare: (selectedIds: string[]) => void;
-  channel?: ShareChannelInfo;
-  facilities?: ShareFacility[];
-  initialSelectedIds?: string[];
+  onShared: (count: number) => void;
 }
 
-const defaultFacilities: ShareFacility[] = [
-  { id: "quan-1", name: "Quận 1" },
-  { id: "quan-2", name: "Quận 2" },
-  { id: "quan-3", name: "Quận 3" },
-  { id: "quan-4", name: "Quận 4" },
-  { id: "quan-5", name: "Quận 5" },
-  { id: "quan-6", name: "Quận 6" },
-  { id: "tan-binh", name: "Quận Tân Bình" },
-  { id: "binh-thanh", name: "Quận Bình Thạnh" },
-];
-
-const defaultChannel: ShareChannelInfo = {
-  name: "Kênh phát thanh 1",
-  relayChannel: "Kênh tiếp sóng 1",
-  fmChannel: "Kênh tiếp sóng 1",
-  managingFacility: "Tp. Hồ Chí Minh",
-  active: true,
-  description: "Kênh phát thanh 1",
-};
-
-const emptySelectedIds: string[] = [];
-
-function FacilitiesShareModal({
-  open,
-  onCancel,
-  onShare,
-  channel = defaultChannel,
-  facilities = defaultFacilities,
-  initialSelectedIds = emptySelectedIds,
-}: FacilitiesShareModalProps) {
+function FacilitiesShareModal({ media, facility, onCancel, onShared }: FacilitiesShareModalProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [sharedIds, setSharedIds] = useState<string[]>([]);
+  const [errors, setErrors] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
+  const mounted = useRef(false);
 
   useEffect(() => {
-    if (open) {
-      setSelectedIds([...initialSelectedIds]);
-      setExpanded(true);
-    }
-  }, [open, initialSelectedIds]);
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const eligible = facility.isActive && media.status === "approved" &&
+    media.facilityId === facility.id && media.organizationId === facility.organizationId;
+  const facilities = eligible ? (facility.children ?? []).filter((child) =>
+    child.isActive && child.parentId === facility.id &&
+    child.organizationId === facility.organizationId,
+  ) : [];
+  const targets = facilities.filter(({ id }) => selectedIds.includes(id) && !sharedIds.includes(id));
 
   const handleSelect = (id: string, checked: boolean) => {
-    setSelectedIds((previous) =>
-      checked
-        ? [...new Set([...previous, id])]
-        : previous.filter((item) => item !== id),
-    );
+    setSelectedIds((previous) => checked
+      ? [...new Set([...previous, id])]
+      : previous.filter((item) => item !== id));
   };
 
-  const handleShare = () => {
-    if (selectedIds.length === 0) return;
+  const handleShare = async () => {
+    if (submitting.current || targets.length === 0) return;
+    const version = authStorage.getSessionVersion();
+    const isCurrent = () => mounted.current && authStorage.getSessionVersion() === version;
+    submitting.current = true;
+    setSaving(true);
+    setErrors([]);
 
-    onShare(selectedIds);
+    const confirmed: string[] = [];
+    const failures: string[] = [];
+    try {
+      for (const target of targets) {
+        if (!isCurrent()) return;
+        const result = await mediaApi.share(media.id, [target.id]);
+        if (result.successIds.includes(target.id)) {
+          confirmed.push(target.id);
+        } else {
+          failures.push(`${target.facilityName}: ${result.failures[0]?.message || "Chưa xác nhận chia sẻ."}`);
+        }
+      }
+    } catch {
+      failures.push("Không thể hoàn tất chia sẻ. Kiểm tra kết nối và thử lại.");
+    } finally {
+      submitting.current = false;
+      if (isCurrent()) {
+        setSaving(false);
+        setSharedIds((current) => [...new Set([...current, ...confirmed])]);
+        setSelectedIds((current) => current.filter((id) => !confirmed.includes(id)));
+        setErrors(failures);
+        if (confirmed.length > 0) onShared(confirmed.length);
+        if (confirmed.length === targets.length && failures.length === 0) onCancel();
+      }
+    }
   };
 
   return (
     <AppModal
-      open={open}
-      onCancel={onCancel}
-      title="Chia sẻ kênh phát thanh đến cơ sở"
+      open
+      onCancel={() => { if (!submitting.current) onCancel(); }}
+      maskClosable={false}
+      keyboard={!saving}
+      closable={!saving}
+      title="Chia sẻ Media đến cơ sở"
       width={844}
       footer={null}
       className="facilities-share-modal">
@@ -107,7 +107,7 @@ function FacilitiesShareModal({
                 <span className="facilities-share-modal__root-icon">
                   {expanded ? "−" : "+"}
                 </span>
-                Tp. Hồ Chí Minh
+                {facility.facilityName}
               </span>
 
               {expanded ? <UpOutlined /> : <DownOutlined />}
@@ -115,6 +115,7 @@ function FacilitiesShareModal({
 
             {expanded && (
               <div className="facilities-share-modal__tree-list">
+                {facilities.length === 0 && <p>Không có cơ sở con trực tiếp đủ điều kiện nhận Media.</p>}
                 {facilities.map((facility) => {
                   const checked = selectedIds.includes(facility.id);
 
@@ -125,13 +126,14 @@ function FacilitiesShareModal({
                         checked ? "is-selected" : ""
                       }`}>
                       <Checkbox
-                        checked={checked}
+                        checked={checked || sharedIds.includes(facility.id)}
+                        disabled={saving || sharedIds.includes(facility.id)}
                         onChange={(event) =>
                           handleSelect(facility.id, event.target.checked)
                         }
                       />
 
-                      <span>{facility.name}</span>
+                      <span>{facility.facilityName}{sharedIds.includes(facility.id) ? " (Đã chia sẻ)" : ""}</span>
                     </label>
                   );
                 })}
@@ -141,35 +143,25 @@ function FacilitiesShareModal({
         </section>
 
         <section className="facilities-share-modal__right">
-          <h3>Thông tin kênh truyền thanh</h3>
-
+          <h3>Thông tin Media</h3>
           <div className="facilities-share-modal__info">
-            <span>Tên kênh:</span>
-            <span>{channel.name}</span>
-
-            <span>Kênh tiếp sóng:</span>
-            <span>{channel.relayChannel}</span>
-
-            <span>Kênh FM:</span>
-            <span>{channel.fmChannel}</span>
-
-            <span>Cơ sở quản lý:</span>
-            <span>{channel.managingFacility}</span>
-
-            <span>Trạng thái hoạt động:</span>
-            <AppStatusTag
-              variant={channel.active ? "green" : "gray"}
-              label={channel.active ? "Đang hoạt động" : "Ngưng hoạt động"}
-            />
-
-            <span>Mô tả:</span>
-            <span>{channel.description}</span>
+            <span>Tên Media:</span><span>{media.title}</span>
+            <span>Cơ sở quản lý:</span><span>{facility.facilityName}</span>
+            <span>Trạng thái:</span><span><AppStatusTag variant="green" label="Đã duyệt" /></span>
           </div>
         </section>
       </div>
 
+      {errors.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          message="Chưa chia sẻ được đến tất cả cơ sở đã chọn"
+          description={<ul>{errors.map((error, index) => <li key={index}>{error}</li>)}</ul>}
+        />
+      )}
       <div className="facilities-share-modal__footer">
-        <AppButton variant="outline" width={148} height={44} onClick={onCancel}>
+        <AppButton variant="outline" width={148} height={44} onClick={onCancel} disabled={saving}>
           Hủy
         </AppButton>
 
@@ -178,8 +170,9 @@ function FacilitiesShareModal({
           width={148}
           height={44}
           onClick={handleShare}
-          disabled={selectedIds.length === 0}>
-          Chia sẻ kênh
+          loading={saving}
+          disabled={saving || targets.length === 0}>
+          Chia sẻ Media
         </AppButton>
       </div>
     </AppModal>

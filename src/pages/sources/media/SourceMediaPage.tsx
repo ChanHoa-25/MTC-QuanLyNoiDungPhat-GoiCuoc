@@ -242,7 +242,6 @@ function SourceMediaPage() {
     null,
   );
 
-  const [deleteTargetIds, setDeleteTargetIds] = useState<string[]>([]);
   const [approveModalOpen, setApproveModalOpen] = useState(false);
   const [approvalTargetIds, setApprovalTargetIds] = useState<string[]>([]);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
@@ -338,13 +337,6 @@ function SourceMediaPage() {
     apiCategories,
     messageApi,
   ]);
-  const handleOpenBulkDelete = useCallback(() => {
-    if (selectedIds.length === 0) {
-      messageApi.warning("Vui lòng chọn media file cần xóa");
-      return;
-    }
-    setDeleteTargetIds(selectedIds);
-  }, [selectedIds, messageApi]);
   const handleOpenApprove = useCallback(() => {
     if (reviewingRef.current) return;
 
@@ -416,9 +408,9 @@ function SourceMediaPage() {
       {
         key: "delete-media",
         icon: <Trash2 />,
-        tooltip: "Xóa nguồn tin",
+        tooltip: "Xóa nguồn tin (API chưa hỗ trợ)",
         danger: true,
-        onClick: handleOpenBulkDelete,
+        disabled: true,
       },
       {
         key: "approve-media",
@@ -440,7 +432,6 @@ function SourceMediaPage() {
   }, [
     setActions,
     handleOpenAddMedia,
-    handleOpenBulkDelete,
     handleOpenApprove,
     handleOpenReject,
   ]);
@@ -879,31 +870,6 @@ function SourceMediaPage() {
       }
     }
   };
-  const handleConfirmDelete = async () => {
-    if (deleteTargetIds.length === 0) return;
-    const count = deleteTargetIds.length;
-    try {
-      await Promise.all(deleteTargetIds.map((id) => mediaApi.delete(id)));
-      messageApi.success(
-        count === 1
-          ? "Đã xóa file media thành công"
-          : `Đã xóa ${count} file media thành công`,
-      );
-      fetchMedia();
-      setSelectedIds((prev) =>
-        prev.filter((id) => !deleteTargetIds.includes(id)),
-      );
-      if (previewMediaId && deleteTargetIds.includes(previewMediaId)) {
-        setPreviewMediaId(null);
-      }
-    } catch (err: any) {
-      console.error("Lỗi API xóa media:", err);
-      messageApi.error(
-        `Không thể xóa file media: ${err?.response?.data?.message || err?.message || "Lỗi máy chủ"}`,
-      );
-    }
-    setDeleteTargetIds([]);
-  };
   const handleReviewMedia = async (
     ids: string[],
     action: "approve" | "reject",
@@ -1059,10 +1025,6 @@ function SourceMediaPage() {
     setRejectModalOpen(true);
   };
 
-  const handleDeleteSingle = (media: SourceMediaItem) => {
-    setDeleteTargetIds([media.id]);
-  };
-  const isSingleDelete = deleteTargetIds.length === 1;
   return (
     <div className="source-media-page">
       {contextHolder}
@@ -1190,7 +1152,6 @@ function SourceMediaPage() {
                   onReject={handleRejectSingle}
                   onShare={handleOpenShareMedia}
                   onDownload={handleDownloadMedia}
-                  onDelete={handleDeleteSingle}
                 />
               ))}
             </div>
@@ -1251,22 +1212,6 @@ function SourceMediaPage() {
           }
         }}
         onShare={handleShareMediaSubmit}
-      />
-      <AppConfirmModal
-        open={deleteTargetIds.length > 0}
-        type="delete"
-        title={
-          isSingleDelete ? "Xác nhận xóa nguồn tin" : "Xác nhận xóa file media"
-        }
-        description={
-          isSingleDelete
-            ? "Nguồn tin này sẽ bị xóa khỏi hệ thống và không thể khôi phục."
-            : "Các media file được chọn sẽ bị xóa khỏi hệ thống và không thể khôi phục."
-        }
-        confirmText="Tiếp tục"
-        cancelText="Hủy"
-        onConfirm={handleConfirmDelete}
-        onCancel={() => setDeleteTargetIds([])}
       />
       <AppConfirmModal
         open={approveModalOpen}

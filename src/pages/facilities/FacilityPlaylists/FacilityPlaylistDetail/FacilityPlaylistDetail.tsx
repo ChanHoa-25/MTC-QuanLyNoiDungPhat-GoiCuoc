@@ -242,7 +242,13 @@ function FacilityPlaylistDetail() {
         playlist={playlistInfo}
         sources={sources}
         onPreviewSource={handlePreviewSource}
-        usedNewsContent={<FacilityPlaylistUsedNews playlistId={playlistId} />}
+        usedNewsContent={
+          <FacilityPlaylistUsedNews
+            playlistId={playlistId}
+            organizationId={playlist.organizationId}
+            facilityId={playlist.facilityId}
+          />
+        }
       />
 
       <PlaylistPreviewModal

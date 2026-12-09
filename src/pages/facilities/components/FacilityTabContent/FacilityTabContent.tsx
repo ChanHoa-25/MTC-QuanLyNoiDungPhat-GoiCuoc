@@ -43,7 +43,6 @@ interface FacilityTabContentProps {
   onCloseCreateMedia: () => void;
   deleteMediaRequestId: number;
   approveMediaRequestId: number;
-  onShareMedia: () => void;
 
   selectedTemplateKeys: Key[];
   setSelectedTemplateKeys: (keys: Key[]) => void;
@@ -85,7 +84,6 @@ function FacilityTabContent({
   onCloseCreateMedia,
   deleteMediaRequestId,
   approveMediaRequestId,
-  onShareMedia,
 
   selectedTemplateKeys,
   setSelectedTemplateKeys,
@@ -152,14 +150,14 @@ function FacilityTabContent({
     case "media":
       return (
         <FacilityMedia
-          facilityId={selectedFacility.id}
+          key={selectedFacility.id}
+          facility={selectedFacility}
           selectedIds={selectedMediaIds}
           onSelectionChange={setSelectedMediaIds}
           openCreate={openCreateMedia}
           onCloseCreate={onCloseCreateMedia}
           deleteRequestId={deleteMediaRequestId}
           approveRequestId={approveMediaRequestId}
-          onShare={onShareMedia}
         />
       );
 

@@ -95,9 +95,10 @@ const mediaApi = {
     return checkResult(response.data);
   },
 
-  getById: async (id: string): Promise<MediaApiItem> => {
+  getById: async (id: string, signal?: AbortSignal): Promise<MediaApiItem> => {
     const response = await axiosInstance.get<MediaDetailResponse>(
       `/media/${encodeURIComponent(id)}`,
+      { signal },
     );
 
     return checkResult(response.data);
@@ -172,12 +173,15 @@ const mediaApi = {
           toFacilityId: facilityId,
         };
 
-        const response = await axiosInstance.post<ApiResponse<unknown>>(
+        const response = await axiosInstance.post<ApiResponse<{ id: string; mediaId: string }>>(
           "/shared-media",
           request,
         );
 
-        checkResult(response.data);
+        const saved = checkResult(response.data);
+        if (!saved?.id || saved.mediaId !== id) {
+          throw new Error("Máy chủ chưa xác nhận chia sẻ Media.");
+        }
 
         result.successIds.push(facilityId);
       } catch (err: any) {
