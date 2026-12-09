@@ -89,7 +89,7 @@ export const mapSystemRevenueReports = (
     subscriptionMap.set(subscription.organizationId, items);
   });
 
-  return organizations.map((organization) => {
+  const reports: SystemRevenueReportItem[] = organizations.map((organization) => {
     const revenueItem = revenueMap.get(organization.id);
 
     const activeSubscriptions = subscriptionMap.get(organization.id) ?? [];
@@ -119,6 +119,23 @@ export const mapSystemRevenueReports = (
       packageName,
     };
   });
+
+  // Hóa đơn lịch sử có thể thuộc tổ chức không còn trong danh sách hiện tại.
+  const knownOrganizationIds = new Set(organizations.map(({ id }) => id));
+  revenueMap.forEach(({ organizationId, revenue, transactions }) => {
+    if (!knownOrganizationIds.has(organizationId)) {
+      reports.push({
+        id: organizationId,
+        organizationName: `Tổ chức (${organizationId})`,
+        revenue,
+        transactions,
+        packageId: null,
+        packageName: null,
+      });
+    }
+  });
+
+  return reports;
 };
 
 export const filterSystemRevenueReports = (

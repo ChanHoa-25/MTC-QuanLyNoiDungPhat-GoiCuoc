@@ -2,12 +2,12 @@ import "./PackageHistoryStats.css";
 
 interface PackageHistoryStatsProps {
   totalTransactions: string;
-  totalRevenue: string;
+  totalPaidInvoiceAmount: string;
 }
 
 function PackageHistoryStats({
   totalTransactions,
-  totalRevenue,
+  totalPaidInvoiceAmount,
 }: PackageHistoryStatsProps) {
   return (
     <div className="package-history-stats">
@@ -18,9 +18,20 @@ function PackageHistoryStats({
       </div>
 
       <div className="package-history-stat-card package-history-stat-card--blue">
-        <div className="package-history-stat-value">{totalRevenue}</div>
+        <div
+          className="package-history-stat-value"
+          data-long={totalPaidInvoiceAmount.length > 6 ? "true" : undefined}>
+          <span className="package-history-stat-amount">{totalPaidInvoiceAmount}</span>
+          {totalPaidInvoiceAmount !== "—" && (
+            <span className="package-history-stat-currency">VND</span>
+          )}
+        </div>
 
-        <div className="package-history-stat-label">Tổng doanh thu</div>
+        <div
+          className="package-history-stat-label"
+          title="Tổng số tiền trên các hóa đơn gia hạn đã thanh toán">
+          Tổng doanh thu
+        </div>
       </div>
     </div>
   );

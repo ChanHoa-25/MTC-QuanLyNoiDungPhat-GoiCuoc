@@ -104,14 +104,18 @@ export const upgradePackageApi = {
   },
 
   async remove(id: string): Promise<void> {
-    const response = await axiosInstance.delete<ApiResponse<unknown>>(
+    const response = await axiosInstance.delete<ApiResponse<boolean>>(
       `/UpgradePackages/${encodeURIComponent(id)}`,
     );
 
     const result = response.data;
 
-    if (!result.success) {
+    if (result.success !== true) {
       throw new Error(result.message || "Không thể xóa gói nâng cấp");
+    }
+
+    if (result.data !== true) {
+      throw new Error("Máy chủ chưa xác nhận đã xóa gói nâng cấp");
     }
   },
   async getPurchasers(id: string): Promise<UpgradePurchaserDto[]> {

@@ -13,7 +13,7 @@ import AppSelect from "../../../../components/common/AppSelect";
 import AppDatePicker from "../../../../components/common/AppDatePicker";
 
 import packageApi from "../../../../api/packageApi";
-import type { PackageUpsertRequest } from "../../../../api/packageApi";
+import type { PackageDto, PackageUpsertRequest } from "../../../../api/packageApi";
 
 import { SYSTEM_ROUTES } from "../../../../constants/route.constants";
 
@@ -81,15 +81,6 @@ const createPackageDuration = (): PackageDuration => ({
   endDate: null,
 });
 
-const generatePackageCode = (
-  capacity: number,
-  durationMonths: number,
-): string => {
-  const uniqueId = crypto.randomUUID().replace(/-/g, "");
-
-  return `PKG-${capacity}-${durationMonths}-${uniqueId}`.slice(0, 50);
-};
-
 const getErrorMessage = (error: unknown): string => {
   if (axios.isAxiosError(error)) {
     const data = error.response?.data;
@@ -107,7 +98,7 @@ const getErrorMessage = (error: unknown): string => {
     return error.message;
   }
 
-  return "Không thể tạo gói cước. Vui lòng thử lại.";
+  return "Không thể cập nhật gói cước. Vui lòng thử lại.";
 };
 
 function PackageCreatePage() {
@@ -127,22 +118,18 @@ function PackageCreatePage() {
   const [errors, setErrors] = useState<PackageFormErrors>({});
   const [loading, setLoading] = useState(isEditMode);
   const [loadError, setLoadError] = useState("");
-  const [originalPackageCode, setOriginalPackageCode] = useState("");
-  const [originalDescription, setOriginalDescription] = useState<string | null>(
-    null,
-  );
+  const [originalPackage, setOriginalPackage] = useState<PackageDto | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
     setErrors({});
     setLoadError("");
+    setOriginalPackage(null);
 
     if (!id) {
       setCapacity(null);
       setDurations([createPackageDuration()]);
-      setOriginalPackageCode("");
-      setOriginalDescription(null);
       setLoading(false);
       return;
     }
@@ -176,8 +163,7 @@ function PackageCreatePage() {
         }
 
         setCapacity(data.maxStorageGB);
-        setOriginalPackageCode(data.packageCode);
-        setOriginalDescription(data.description ?? null);
+        setOriginalPackage(data);
 
         setDurations([
           {
@@ -305,7 +291,11 @@ function PackageCreatePage() {
 
     if (savingRef.current || loading || loadError) return;
 
-    if (isEditMode && !originalPackageCode) {
+    if (
+      !id ||
+      !originalPackage ||
+      originalPackage.id.toLowerCase() !== id.toLowerCase()
+    ) {
       setErrors({
         form: "Không xác định được mã gói cước cần chỉnh sửa",
       });
@@ -405,8 +395,26 @@ function PackageCreatePage() {
       return;
     }
 
-    const startDate = item.startDate.startOf("day");
-    const endDate = item.endDate.endOf("day");
+    // Keep the API timestamp for each calendar day left unchanged in the form.
+    const registrationStartsAt = item.startDate.isSame(
+      originalPackage.registrationStartsAt,
+      "day",
+    )
+      ? originalPackage.registrationStartsAt
+      : item.startDate.startOf("day").toISOString();
+    const registrationEndsAt = item.endDate.isSame(
+      originalPackage.registrationEndsAt,
+      "day",
+    )
+      ? originalPackage.registrationEndsAt
+      : item.endDate.endOf("day").toISOString();
+
+    const startDate = dayjs(registrationStartsAt);
+    const endDate = dayjs(registrationEndsAt);
+    if (endDate.isBefore(startDate)) {
+      setErrors({ endDate: "Thời điểm kết thúc không được trước thời điểm bắt đầu" });
+      return;
+    }
 
     savingRef.current = true;
     setSaving(true);
@@ -459,30 +467,21 @@ function PackageCreatePage() {
       }
 
       const payload: PackageUpsertRequest = {
-        packageCode: isEditMode
-          ? originalPackageCode
-          : generatePackageCode(capacity, durationMonths),
+        packageCode: originalPackage.packageCode,
         packageName,
-        description: isEditMode ? originalDescription : null,
+        description: originalPackage.description ?? null,
         pricePerMonth: item.price,
         maxDevices: item.deviceLimit,
         maxStorageGB: capacity,
         durationMonths,
-        registrationStartsAt: startDate.toISOString(),
-        registrationEndsAt: endDate.toISOString(),
+        registrationStartsAt,
+        registrationEndsAt,
         isActive: item.status === "active",
         isCustom: false,
       };
 
-      if (id) {
-        await packageApi.update(id, payload);
-
-        message.success("Cập nhật gói cước thành công");
-      } else {
-        await packageApi.create(payload);
-
-        message.success("Thêm gói cước thành công");
-      }
+      await packageApi.update(id, payload);
+      message.success("Cập nhật gói cước thành công");
 
       navigate(SYSTEM_ROUTES.PACKAGES, {
         replace: true,
@@ -572,7 +571,7 @@ function PackageCreatePage() {
               max={MAX_INTEGER}
               precision={0}
               value={capacity}
-              disabled={saving}
+              disabled={saving || isEditMode}
               status={errors.capacity ? "error" : undefined}
               onChange={(value) => {
                 setCapacity(value);
@@ -682,7 +681,7 @@ function PackageCreatePage() {
                       <AppSelect
                         width="100%"
                         value={item.duration}
-                        disabled={saving}
+                        disabled={saving || isEditMode}
                         onChange={(value) =>
                           updateDuration(item.id, {
                             duration: String(value),
@@ -759,7 +758,7 @@ function PackageCreatePage() {
                             value={item.deviceLimit}
                             status={errors.deviceLimit ? "error" : undefined}
                             disabled={
-                              saving || item.deviceLimitMode !== "limited"
+                              saving || isEditMode || item.deviceLimitMode !== "limited"
                             }
                             onChange={(value) =>
                               updateDuration(item.id, {

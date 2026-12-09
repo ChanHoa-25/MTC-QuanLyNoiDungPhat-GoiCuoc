@@ -18,6 +18,11 @@ import type { ApiResponse } from "../types/api.types";
 import type { SubscriptionItem, PackageItem } from "./subscriptionApi";
 
 import type { SystemStorageReportOverview } from "../pages/system-user/reports/types/storageReport.types";
+interface CompletedPlayback {
+  id: string;
+  broadcastId: string;
+}
+
 export interface SystemDeviceCountResponse {
   totalDevices: number;
 }
@@ -32,30 +37,46 @@ export interface SystemOverviewStatistics {
   paidOrganizations: number;
 }
 
+async function fetchSystemReport<T>(
+  code: string,
+  params?: RevenueReportParams,
+): Promise<T> {
+  const { data: result } = await axiosInstance.get<ApiResponse<T>>(
+    `/reports/system/${code}`,
+    { params },
+  );
+
+  if (result?.success !== true || result.data == null) {
+    throw new Error(result?.message || `Không thể tải báo cáo ${code}`);
+  }
+
+  return result.data;
+}
+
+function isNonNegativeNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+async function fetchOrganizationCount(code: "SYS-RPT-02" | "SYS-RPT-03") {
+  const data = await fetchSystemReport<SystemOrganizationCountResponse>(code);
+  if (!isNonNegativeNumber(data.totalOrganizations)) {
+    throw new Error(`Dữ liệu báo cáo ${code} không hợp lệ`);
+  }
+  return data;
+}
+
 export const systemReportApi = {
   getTotalDevices: async (): Promise<SystemDeviceCountResponse> => {
-    const response = await axiosInstance.get<SystemDeviceCountResponse>(
-      "/reports/system/SYS-RPT-01",
-    );
-
-    return response.data;
+    const data = await fetchSystemReport<SystemDeviceCountResponse>("SYS-RPT-01");
+    if (!isNonNegativeNumber(data.totalDevices)) {
+      throw new Error("Dữ liệu tổng số thiết bị không hợp lệ");
+    }
+    return data;
   },
 
-  getFreeOrganizations: async (): Promise<SystemOrganizationCountResponse> => {
-    const response = await axiosInstance.get<SystemOrganizationCountResponse>(
-      "/reports/system/SYS-RPT-02",
-    );
+  getFreeOrganizations: () => fetchOrganizationCount("SYS-RPT-02"),
 
-    return response.data;
-  },
-
-  getPaidOrganizations: async (): Promise<SystemOrganizationCountResponse> => {
-    const response = await axiosInstance.get<SystemOrganizationCountResponse>(
-      "/reports/system/SYS-RPT-03",
-    );
-
-    return response.data;
-  },
+  getPaidOrganizations: () => fetchOrganizationCount("SYS-RPT-03"),
 
   getOverviewStatistics: async (): Promise<SystemOverviewStatistics> => {
     const [devices, free, paid] = await Promise.all([
@@ -140,6 +161,28 @@ export const systemReportApi = {
       organizations: organizations.data,
     };
   },
+  getCompletedBroadcastPlaybacks: async (): Promise<CompletedPlayback[]> => {
+    const lists = await Promise.all(
+      ["Hoàn thành", "Thành công"].map(async (result) => {
+        const { data: response } = await axiosInstance.get<ApiResponse<CompletedPlayback[]>>(
+          "/device-play-histories",
+          { params: { result } },
+        );
+        if (
+          response?.success !== true ||
+          !Array.isArray(response.data) ||
+          !response.data.every((row) =>
+            typeof row?.id === "string" && typeof row.broadcastId === "string",
+          )
+        ) {
+          throw new Error("Không thể tải lịch sử phát bản tin");
+        }
+        return response.data;
+      }),
+    );
+    return lists.flat();
+  },
+
   getSourceReportData: async () => {
     const [organizations, playlists] = await Promise.all([
       organizationApi.getAll(),
@@ -191,54 +234,47 @@ export const systemReportApi = {
   },
 
   getStorageOverview: async (): Promise<SystemStorageReportOverview> => {
-    const response = await axiosInstance.get<SystemStorageReportOverview>(
-      "/reports/system/SYS-RPT-04",
-    );
-
-    return response.data;
+    const data = await fetchSystemReport<SystemStorageReportOverview>("SYS-RPT-04");
+    const metrics = [
+      data.organizations,
+      data.usedBytes,
+      data.quotaBytes,
+      data.averageUsagePercent,
+      data.mediaBytes,
+      data.deviceLogBytes,
+      data.screenshotBytes,
+      data.auditLogBytes,
+    ];
+    if (!metrics.every(isNonNegativeNumber)) {
+      throw new Error("Dữ liệu tổng quan dung lượng không hợp lệ");
+    }
+    return data;
   },
-  getOrganizationRevenue: async (
-    params?: RevenueReportParams,
-  ): Promise<OrganizationRevenueResponse[]> => {
-    const response = await axiosInstance.get<OrganizationRevenueResponse[]>(
-      "/reports/system/SYS-RPT-10",
-      { params },
-    );
 
-    if (!Array.isArray(response.data)) {
+  getOrganizationRevenue: async (params?: RevenueReportParams) => {
+    const data = await fetchSystemReport<OrganizationRevenueResponse[]>("SYS-RPT-10", params);
+    if (!Array.isArray(data) || !data.every((row) =>
+      typeof row?.organizationId === "string" && row.organizationId.length > 0 &&
+      Number.isFinite(row.revenue) && isNonNegativeNumber(row.transactions),
+    )) {
       throw new Error("Dữ liệu doanh thu tổ chức không hợp lệ");
     }
-
-    return response.data;
+    return data;
   },
 
-  getPackageRevenue: async (
-    params?: RevenueReportParams,
-  ): Promise<PackageRevenueResponse[]> => {
-    const response = await axiosInstance.get<PackageRevenueResponse[]>(
-      "/reports/system/SYS-RPT-09",
-      { params },
-    );
-
-    if (!Array.isArray(response.data)) {
+  getPackageRevenue: async (params?: RevenueReportParams) => {
+    const data = await fetchSystemReport<PackageRevenueResponse[]>("SYS-RPT-09", params);
+    if (!Array.isArray(data)) {
       throw new Error("Dữ liệu doanh thu gói cước không hợp lệ");
     }
-
-    return response.data;
+    return data;
   },
 
-  getPackageDistribution: async (
-    params?: RevenueReportParams,
-  ): Promise<PackageDistributionResponse> => {
-    const response = await axiosInstance.get<PackageDistributionResponse>(
-      "/reports/system/SYS-RPT-07",
-      { params },
-    );
-
-    if (!Array.isArray(response.data?.byPackage)) {
-      throw new Error("Dữ liệu phân bố gói cước không hợp lệ");
+  getPackageDistribution: async (params?: RevenueReportParams) => {
+    const data = await fetchSystemReport<PackageDistributionResponse>("SYS-RPT-07", params);
+    if (!Array.isArray(data.byPackage)) {
+      throw new Error("Dữ liệu phân bổ gói cước không hợp lệ");
     }
-
-    return response.data;
+    return data;
   },
 };
