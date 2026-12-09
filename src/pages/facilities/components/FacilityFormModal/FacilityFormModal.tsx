@@ -22,6 +22,7 @@ interface FacilityModalFormValues extends FacilityFormValues {
 interface FacilityFormModalProps {
   open: boolean;
   mode?: FacilityFormMode;
+  isRootCreate?: boolean;
   initialValues?: Partial<FacilityModalFormValues>;
   loading?: boolean;
   onCancel: () => void;
@@ -37,6 +38,7 @@ const facilityStatusOptions = [
 function FacilityFormModal({
   open,
   mode = "create",
+  isRootCreate = false,
   initialValues,
   loading = false,
   onCancel,
@@ -80,7 +82,13 @@ function FacilityFormModal({
   return (
     <AppModal
       open={open}
-      title={isEdit ? "Cập nhật thông tin cơ sở" : "Thêm cơ sở trực thuộc"}
+      title={
+        isEdit
+          ? "Cập nhật thông tin cơ sở"
+          : isRootCreate
+            ? "Thêm cơ sở gốc"
+            : "Thêm cơ sở trực thuộc"
+      }
       width={524}
       className="facility-form-modal"
       onCancel={onCancel}
@@ -133,16 +141,17 @@ function FacilityFormModal({
           />
         </Form.Item>
 
-        {/* Cơ sở trực thuộc */}
-        <Form.Item label="Cơ sở trực thuộc" name="parentName">
-          <AppInput
-            width="100%"
-            height={44}
-            readOnly
-            placeholder="Cơ sở cấp trên"
-            className="facility-form-modal__readonly"
-          />
-        </Form.Item>
+        {!isRootCreate && (
+          <Form.Item label="Cơ sở trực thuộc" name="parentName">
+            <AppInput
+              width="100%"
+              height={44}
+              readOnly
+              placeholder="Cơ sở cấp trên"
+              className="facility-form-modal__readonly"
+            />
+          </Form.Item>
+        )}
 
         {/* Trạng thái hoạt động */}
         <Form.Item

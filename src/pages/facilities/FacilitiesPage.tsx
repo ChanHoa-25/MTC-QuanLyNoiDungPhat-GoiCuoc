@@ -36,6 +36,7 @@ function FacilitiesPage() {
   const { hasPermission } = usePermission();
   const canManageFacilities = hasPermission("ORGS_MANAGE");
   const {
+    organizationId,
     facilities,
     selectedFacilityId,
     setSelectedFacilityId,
@@ -43,6 +44,8 @@ function FacilitiesPage() {
     loading,
     error,
   } = useFacilityContext();
+  const canCreateRootFacility =
+    canManageFacilities && Boolean(user && organizationId && !user.facilityId);
   const { setActions } = useActionPanel();
   const { activeTab, changeTab } = useFacilityTabs();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -137,6 +140,7 @@ function FacilitiesPage() {
     submitting,
   } = useFacilityCrud({
     facilities,
+    organizationId,
     activeModal,
     setActiveModal,
     targetFacility,
@@ -196,6 +200,13 @@ function FacilitiesPage() {
     resetTabState();
     setActiveModal(null);
     setTargetFacility(null);
+  };
+
+  const handleCreateRootFacility = () => {
+    if (!canCreateRootFacility) return;
+
+    setTargetFacility(null);
+    setActiveModal("create");
   };
 
   const handleConfirmDeleteUser = () => {
@@ -381,12 +392,20 @@ function FacilitiesPage() {
         ) : facilities.length === 0 ? (
           <div className="facilities-tree-state">
             <Empty description="Chưa có cơ sở nào" />
+            {canCreateRootFacility && (
+              <Button type="primary" onClick={handleCreateRootFacility}>
+                Thêm cơ sở
+              </Button>
+            )}
           </div>
         ) : (
           <LocationTree
             facilities={visibleFacilities}
             selectedId={selectedFacilityId}
             canManage={canManageFacilities}
+            onCreateRoot={
+              canCreateRootFacility ? handleCreateRootFacility : undefined
+            }
             onSelect={handleSelectFacility}
             onAction={(action, facility) => {
               if (canManageFacilities) {
@@ -446,6 +465,7 @@ function FacilitiesPage() {
       <FacilityFormModal
         open={activeModal === "create" || activeModal === "edit"}
         mode={activeModal === "edit" ? "edit" : "create"}
+        isRootCreate={activeModal === "create" && !targetFacility}
         initialValues={initialValues}
         loading={submitting}
         onCancel={handleCloseModal}
