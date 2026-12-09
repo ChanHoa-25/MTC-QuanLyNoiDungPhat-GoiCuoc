@@ -10,12 +10,16 @@ interface AppHlsPlayerProps {
   type?: "video" | "audio";
   className?: string;
   muted?: boolean;
+  autoPlay?: boolean;
+  onEnded?: () => void;
 }
 function AppHlsPlayer({
   src,
   type = "video",
   className = "",
   muted = false,
+  autoPlay = false,
+  onEnded,
 }: AppHlsPlayerProps) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
 
@@ -150,6 +154,8 @@ function AppHlsPlayer({
           controls
           muted={muted}
           playsInline
+          autoPlay={autoPlay}
+          onEnded={onEnded}
           preload="metadata"
           className="app-hls-player__video"
         />

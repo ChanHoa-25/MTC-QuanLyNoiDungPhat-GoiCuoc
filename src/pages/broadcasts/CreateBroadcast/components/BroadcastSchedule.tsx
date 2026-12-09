@@ -16,7 +16,7 @@ import AppDateRangePicker from "../../../../components/common/AppDateRangePicker
 import AppIconButton from "../../../../components/common/AppIconButton";
 
 export type BroadcastMode = "scheduled" | "immediate";
-export type BroadcastRepeat = "daily" | "weekly" | "monthly";
+export type BroadcastRepeat = "none" | "daily" | "weekly" | "monthly";
 export type BroadcastTimeMode = "fixed" | "range";
 
 export interface BroadcastTimeSlot {
@@ -430,8 +430,8 @@ function BroadcastSchedule({
                     <div key={slot.id} className="create-broadcast__time-row">
                       <TimePicker
                         format="HH:mm"
-                        minuteStep={5}
-                        inputReadOnly
+                        minuteStep={1}
+                        inputReadOnly={false}
                         suffixIcon={null}
                         allowClear={false}
                         value={parseTime(slot.start)}
@@ -448,8 +448,8 @@ function BroadcastSchedule({
 
                       <TimePicker
                         format={timeMode === "fixed" ? "HH:mm:ss" : "HH:mm"}
-                        minuteStep={5}
-                        inputReadOnly
+                        minuteStep={1}
+                        inputReadOnly={false}
                         suffixIcon={null}
                         allowClear={false}
                         value={
@@ -577,6 +577,7 @@ function BroadcastSchedule({
                 onChange={(event) =>
                   handleRepeatChange(event.target.value as BroadcastRepeat)
                 }>
+                <Radio.Button value="none">Không lặp</Radio.Button>
                 <Radio.Button value="daily">Lặp hằng ngày</Radio.Button>
 
                 <Radio.Button value="weekly">

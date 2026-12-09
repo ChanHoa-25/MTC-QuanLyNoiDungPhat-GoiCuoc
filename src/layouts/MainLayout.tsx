@@ -8,6 +8,9 @@ import AppHeader from "./components/AppHeader";
 import AppActionPanel from "../components/common/AppActionPanel";
 import SystemUserSidebarFooter from "./components/SystemUserSidebarFooter";
 import WelcomeModal from "../components/common/WelcomeModal";
+import ScheduledBroadcastDemo, {
+  playbackDemoEnabled,
+} from "./components/ScheduledBroadcastDemo";
 
 import { endUserMenu, systemUserMenu } from "../config/menu";
 import type { UserType } from "../config/menu";
@@ -189,6 +192,11 @@ function MainLayoutContent({
         <Header className="app-header">
           <AppHeader variant={isSystemUser ? "system-user" : "default"} />
         </Header>
+
+        {/* Đặt bộ hẹn giờ ở layout để chuyển từ Bản tin sang Dashboard vẫn chờ phát. */}
+        {playbackDemoEnabled && !isSystemUser && user?.userId && (
+          <ScheduledBroadcastDemo key={user.userId} userId={user.userId} />
+        )}
 
         <div className="app-body">
           <Content className="app-content">
