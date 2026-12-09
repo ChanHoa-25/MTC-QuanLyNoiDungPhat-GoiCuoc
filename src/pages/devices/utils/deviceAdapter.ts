@@ -1,6 +1,12 @@
 import type { DeviceResponse } from "../../../types/device.types";
 import type { Device } from "../types/device.types";
 
+export function isDeviceConnected(status?: string | null): boolean {
+  const normalized = status?.trim().toLowerCase();
+  return normalized === "đang kết nối" || normalized === "đã kết nối" ||
+    normalized === "kết nối" || normalized === "connected" || normalized === "online";
+}
+
 export function toDeviceView(
   item: DeviceResponse,
   facilityName = "",
@@ -15,7 +21,7 @@ export function toDeviceView(
     facilityId: item.facilityId,
     facilityName,
     status: item.activeStatus ? "active" : "inactive",
-    connection: item.connectionStatus === "Đang kết nối" ? "online" : "offline",
+    connection: isDeviceConnected(item.connectionStatus) ? "online" : "offline",
     broadcast: item.playStatus === "Đang phát bản tin" ? "playing" : "stopped",
     longitude: item.longitude == null ? "" : String(item.longitude),
     latitude: item.latitude == null ? "" : String(item.latitude),

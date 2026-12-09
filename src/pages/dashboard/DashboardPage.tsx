@@ -10,13 +10,13 @@ import AppSelect from "../../components/common/AppSelect";
 
 import { useFacility } from "../../contexts/FacilityContext";
 import deviceApi from "../../api/deviceApi";
-import { facilityApi } from "../../api/facilityApi";
-import { broadcastApi } from "../../api/broadcastApi";
+import { useAuth } from "../../contexts/AuthContext";
+import { loadDashboardBroadcasts, scopeDashboardFacilities } from "./dashboardData";
 import { reportApi } from "../../api/reportApi";
 import subscriptionApi from "../../api/subscriptionApi";
-import { authApi } from "../../api/authApi";
 import { ROUTES } from "../../constants/route.constants";
 
+import type { Facility } from "../facilities/types/facility.types";
 import type { DashboardFilterStatus } from "./types/dashboard.types";
 import type { DashboardMapDevice } from "../../components/dashboard/dashboard.types";
 
@@ -68,224 +68,147 @@ function hasValidCoordinates(lat: unknown, lng: unknown): boolean {
     !(lat === 0 && lng === 0)
   );
 }
+function flattenFacilities(tree: Facility[]): Facility[] {
+  const byId = new Map<string, Facility>();
+  const remaining = [...tree];
+  while (remaining.length > 0) {
+    const item = remaining.pop()!;
+    if (byId.has(item.id)) continue;
+    byId.set(item.id, item);
+    remaining.push(...(item.children ?? []));
+  }
+  return [...byId.values()];
+}
+
 function DashboardPage() {
   const navigate = useNavigate();
+  const { user, loading: authLoading } = useAuth();
   const {
-    organizationId,
+    organizationId: facilitiesOrganizationId,
+    facilities,
     loading: facilitiesLoading,
     error: facilitiesError,
   } = useFacility();
+  const organizationId = user?.organizationId;
+  const facilityId = user?.facilityId;
+  const userId = user?.userId;
+
+  const scopedFacilities = useMemo(() => {
+    if (
+      !organizationId ||
+      facilitiesLoading ||
+      facilitiesError ||
+      facilitiesOrganizationId !== organizationId
+    ) return null;
+    try {
+      return scopeDashboardFacilities(flattenFacilities(facilities), organizationId, facilityId);
+    } catch {
+      return null;
+    }
+  }, [organizationId, facilityId, facilities, facilitiesLoading, facilitiesError, facilitiesOrganizationId]);
 
   const [status, setStatus] = useState<DashboardFilterStatus>("all");
-  const [loading, setLoading] = useState<boolean>(false);
-
-  // Thống kê số lượng: khởi tạo bằng 0, không sử dụng số liệu mock
-  const [sitesCount, setSitesCount] = useState<number>(0);
-  const [totalDevices, setTotalDevices] = useState<number>(0);
-  const [broadcastsCount, setBroadcastsCount] = useState<number>(0);
+  const [loading, setLoading] = useState(true);
+  const [totalDevices, setTotalDevices] = useState<number | null>(null);
+  const [broadcastsCount, setBroadcastsCount] = useState<number | null>(null);
   const [maxDevices, setMaxDevices] = useState<number | null>(null);
-
-  // Dung lượng lưu trữ: khởi tạo bằng 0
   const [storageUsed, setStorageUsed] = useState<number | null>(null);
   const [storageTotal, setStorageTotal] = useState<number | null>(null);
-
-  // Danh sách thiết bị cho bản đồ: khởi tạo mảng rỗng
   const [devices, setDevices] = useState<DashboardMapDevice[]>([]);
 
   useEffect(() => {
-    // Chờ Context xác định xong phạm vi tổ chức.
-    if (facilitiesLoading) {
-      setLoading(true);
-      return;
-    }
-    if (facilitiesError || !organizationId) {
-      setSitesCount(0);
-
-      setTotalDevices(0);
-      setBroadcastsCount(0);
-      setStorageUsed(null);
-      setStorageTotal(null);
-      setDevices([]);
-      setLoading(false);
-      setMaxDevices(null);
-      return;
-    }
-
-    let isMounted = true;
-
-    setLoading(true);
-    setSitesCount(0);
-    setTotalDevices(0);
-    setBroadcastsCount(0);
+    setTotalDevices(null);
+    setBroadcastsCount(null);
     setMaxDevices(null);
     setStorageUsed(null);
     setStorageTotal(null);
     setDevices([]);
 
-    const facilityId: string | undefined = undefined;
-    // 1. Lấy số lượng cơ sở từ Backend
-    const fetchFacilities = async () => {
-      try {
-        const res = await facilityApi.getByOrganization(organizationId);
+    if (authLoading || facilitiesLoading) {
+      setLoading(true);
+      return;
+    }
+    if (!organizationId || !userId) {
+      setLoading(false);
+      return;
+    }
 
-        if (!isMounted) return;
+    let isMounted = true;
+    setLoading(true);
+    const allowedIds = scopedFacilities ? new Set(scopedFacilities.map(({ id }) => id)) : null;
 
-        if (!res.success || !Array.isArray(res.data)) {
-          throw new Error("Dữ liệu cơ sở không hợp lệ.");
-        }
-
-        setSitesCount(res.data.length);
-      } catch (err) {
-        if (!isMounted) return;
-
-        console.error("Không thể tải số lượng cơ sở:", err);
-        setSitesCount(0);
-      }
-    };
-
-    // 2. Lấy dữ liệu thiết bị (tổng số thiết bị của tổ chức + chỉ hiển thị thiết bị có GPS thực tế trên bản đồ)
     const fetchDevices = async () => {
+      if (!allowedIds) return;
       try {
-        const allDevices = await deviceApi.getAll({
-          organizationId,
-          facilityId,
-        });
-
+        const result = await deviceApi.getAll({ organizationId, facilityId: facilityId || undefined });
         if (!isMounted) return;
+        if (!Array.isArray(result)) throw new Error("Dữ liệu thiết bị không hợp lệ.");
 
-        if (!Array.isArray(allDevices)) {
-          throw new Error("Dữ liệu thiết bị không hợp lệ.");
-        }
-
+        // Cùng phạm vi với trang chi tiết; không mở rộng phạm vi thiết bị BE trả về.
+        const allDevices = result.filter((item) =>
+          item.organizationId === organizationId && allowedIds.has(item.facilityId),
+        );
         setTotalDevices(allDevices.length);
-
-        const validCoordsDevices: DashboardMapDevice[] = allDevices
-          .filter((item) => hasValidCoordinates(item.latitude, item.longitude))
-          .map((item) => ({
-            id: item.id,
-            name: item.deviceName || item.deviceCode || "Thiết bị",
-            address: item.installationAddress || "Chưa cập nhật địa chỉ",
-            lat: item.latitude as number,
-            lng: item.longitude as number,
-            status:
-              item.activeStatus && isDeviceOnline(item.connectionStatus)
+        setDevices(
+          allDevices
+            .filter((item) => hasValidCoordinates(item.latitude, item.longitude))
+            .map((item) => ({
+              id: item.id,
+              name: item.deviceName || item.deviceCode || "Thiết bị",
+              address: item.installationAddress || "Chưa cập nhật địa chỉ",
+              lat: item.latitude as number,
+              lng: item.longitude as number,
+              status: item.activeStatus && isDeviceOnline(item.connectionStatus)
                 ? "online"
                 : "offline",
-          }));
-
-        setDevices(validCoordsDevices);
-      } catch (err) {
-        if (!isMounted) return;
-
-        console.error("Không thể tải danh sách thiết bị:", err);
-
-        setTotalDevices(0);
-        setDevices([]);
+            })),
+        );
+      } catch (error) {
+        if (isMounted) console.error("Không thể tải danh sách thiết bị:", error);
       }
     };
 
-    // 3. Lấy số lượng bản tin
     const fetchBroadcasts = async () => {
+      if (!allowedIds) return;
       try {
-        const res = await broadcastApi.getList({
-          organizationId,
-          facilityId,
-          pageIndex: 1,
-          pageSize: 1,
-        });
-
-        if (isMounted && res && typeof res.totalCount === "number") {
-          setBroadcastsCount(res.totalCount);
-        } else if (isMounted) {
-          setBroadcastsCount(0);
-        }
-      } catch (err) {
-        console.warn("Không thể tải số lượng bản tin từ API:", err);
-        if (isMounted) {
-          setBroadcastsCount(0);
-        }
+        const rows = await loadDashboardBroadcasts(
+          organizationId, facilityId, allowedIds, () => isMounted,
+        );
+        if (isMounted) setBroadcastsCount(rows.length);
+      } catch (error) {
+        if (isMounted) console.error("Không thể tải số lượng bản tin:", error);
       }
     };
-    // 4. Lấy giới hạn gói cước và dung lượng đã sử dụng
+
     const fetchStorage = async () => {
-      setMaxDevices(null);
-      setStorageUsed(null);
-      setStorageTotal(null);
-
       const [quotaResult, storageResult] = await Promise.allSettled([
-        subscriptionApi.getOrganizationQuota(organizationId),
-
-        (async () => {
-          const user = await authApi.getMe();
-
-          if (user.facilityId) {
-            return null;
-          }
-
-          return reportApi.getEndUserStorage();
-        })(),
+        subscriptionApi.getOrganizationQuota(organizationId, { strict: true }),
+        facilityId ? Promise.resolve(null) : reportApi.getEndUserStorage(),
       ]);
-
       if (!isMounted) return;
 
-      if (quotaResult.status === "fulfilled") {
-        const quota = quotaResult.value;
+      const quota = quotaResult.status === "fulfilled" ? quotaResult.value : null;
+      const storage = storageResult.status === "fulfilled" ? storageResult.value : null;
 
-        setMaxDevices(
-          typeof quota.maxDevices === "number" &&
-            Number.isFinite(quota.maxDevices) &&
-            quota.maxDevices >= 0
-            ? quota.maxDevices
-            : null,
-        );
-
-        setStorageTotal(
-          typeof quota.maxStorageGB === "number" &&
-            Number.isFinite(quota.maxStorageGB) &&
-            quota.maxStorageGB >= 0
-            ? quota.maxStorageGB
-            : null,
-        );
-      } else {
-        console.error("Không thể tải giới hạn gói cước:", quotaResult.reason);
+      if (quota && quota.maxDevices !== null && Number.isFinite(quota.maxDevices) && quota.maxDevices >= 0) {
+        setMaxDevices(quota.maxDevices);
       }
-
-      if (storageResult.status === "fulfilled") {
-        const storage = storageResult.value;
-
-        if (storage) {
-          if (Number.isFinite(storage.usedBytes) && storage.usedBytes >= 0) {
-            setStorageUsed(storage.usedBytes / 1024 ** 3);
-          }
-
-          if (Number.isFinite(storage.limitBytes) && storage.limitBytes >= 0) {
-            setStorageTotal(
-              (current) => current ?? storage.limitBytes / 1024 ** 3,
-            );
-          }
-        }
-      } else {
-        console.error(
-          "Không thể tải dung lượng đã sử dụng:",
-          storageResult.reason,
-        );
-      }
+      const quotaGB = quota && Number.isFinite(quota.maxStorageGB) && quota.maxStorageGB >= 0
+        ? quota.maxStorageGB
+        : null;
+      const bytesPerGB = 1024 ** 3;
+      if (storage) setStorageUsed(storage.usedBytes / bytesPerGB);
+      // Nếu không tải được gói cước, chỉ dùng hạn mức dương mà báo cáo BE xác nhận.
+      const reportQuotaGB = storage && storage.limitBytes > 0 ? storage.limitBytes / bytesPerGB : null;
+      setStorageTotal(quotaGB ?? reportQuotaGB);
     };
-    Promise.allSettled([
-      fetchFacilities(),
-      fetchDevices(),
-      fetchBroadcasts(),
-      fetchStorage(),
-    ]).finally(() => {
-      if (isMounted) {
-        setLoading(false);
-      }
+
+    void Promise.allSettled([fetchDevices(), fetchBroadcasts(), fetchStorage()]).then(() => {
+      if (isMounted) setLoading(false);
     });
 
-    return () => {
-      isMounted = false;
-    };
-  }, [organizationId, facilitiesLoading, facilitiesError]);
+    return () => { isMounted = false; };
+  }, [authLoading, facilitiesLoading, organizationId, facilityId, userId, scopedFacilities]);
 
   const visibleDevices = useMemo(
     () =>
@@ -309,7 +232,7 @@ function DashboardPage() {
             variant="pink"
             icon={MapPin}
             title="Cơ sở"
-            value={sitesCount}
+            value={scopedFacilities?.length ?? "—"}
             onClick={() => navigate(ROUTES.DASHBOARD_FACILITIES)}
           />
 
@@ -317,7 +240,7 @@ function DashboardPage() {
             variant="green"
             icon={MonitorSpeaker}
             title="Thiết bị phát bản tin điện tử"
-            value={totalDevices}
+            value={scopedFacilities ? (totalDevices ?? "—") : "—"}
             subtitle={
               maxDevices !== null
                 ? `Tối đa: ${maxDevices} thiết bị`
@@ -330,7 +253,7 @@ function DashboardPage() {
             variant="cyan"
             icon={Cast}
             title="Bản tin điện tử"
-            value={broadcastsCount}
+            value={scopedFacilities ? (broadcastsCount ?? "—") : "—"}
             onClick={() => navigate(ROUTES.DASHBOARD_BROADCASTS)}
           />
 

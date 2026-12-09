@@ -14,6 +14,7 @@ interface PlaylistUsedNewsProps<T extends object> {
   filters?: ReactNode;
   title?: string;
   tableKey?: string;
+  selectable?: boolean;
 }
 
 function PlaylistUsedNews<T extends object>({
@@ -25,6 +26,7 @@ function PlaylistUsedNews<T extends object>({
   filters,
   title = "Danh sách bản tin sử dụng danh sách phát",
   tableKey,
+  selectable = true,
 }: PlaylistUsedNewsProps<T>) {
   return (
     <div className="playlist-used-news">
@@ -40,7 +42,7 @@ function PlaylistUsedNews<T extends object>({
         rowKey={rowKey}
         columns={columns}
         dataSource={data}
-        selectable
+        selectable={selectable}
         selectedLabel="bản tin"
         rowSelection={{
           selectedRowKeys,

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { Alert, Spin, message } from "antd";
 import { Download, Trash2 } from "lucide-react";
+import { isAxiosError } from "axios";
+import { useAuth } from "../../../../contexts/AuthContext";
 
 import mediaApi from "../../../../api/mediaApi";
 import type { MediaApiItem } from "../../../../api/mediaApi";
@@ -12,7 +14,8 @@ import { useActionPanel } from "../../../../contexts/ActionPanelContext";
 import type { AppActionPanelItem } from "../../../../components/common/AppActionPanel";
 
 import MediaOverview from "../../../../components/media/MediaOverview/MediaOverview";
-import MediaBroadcastList from "../../../../components/media/MediaBroadcastList/MediaBroadcastList";
+import MediaBroadcastList, { type BroadcastItem } from "../../../../components/media/MediaBroadcastList/MediaBroadcastList";
+import { loadFacilityMediaBroadcasts, mapSharedFacilities } from "./facilityMediaUsage";
 import MediaSharedFacilities from "../../../../components/media/MediaSharedFacilities/MediaSharedFacilities";
 
 import { downloadMedia } from "../../../../utils/downloadMedia";
@@ -27,7 +30,9 @@ const tabItems = [
 ];
 
 function FacilityMediaDetail() {
-  const { mediaId } = useParams<{ mediaId: string }>();
+  const { mediaId, facilityId } = useParams<{ mediaId: string; facilityId: string }>();
+  const navigate = useNavigate();
+  const { user, loading: authLoading } = useAuth();
   const { setActions } = useActionPanel();
 
   const [media, setMedia] = useState<MediaApiItem | null>(null);
@@ -37,59 +42,85 @@ function FacilityMediaDetail() {
   const [downloading, setDownloading] = useState(false);
   const [categoryName, setCategoryName] = useState<string | null>(null);
 
+  const [retryMedia, setRetryMedia] = useState(0);
+  const [retryBroadcasts, setRetryBroadcasts] = useState(0);
+  const [broadcasts, setBroadcasts] = useState<BroadcastItem[]>([]);
+  const [broadcastsLoading, setBroadcastsLoading] = useState(true);
+  const [broadcastsError, setBroadcastsError] = useState("");
+
   useEffect(() => {
-    let cancelled = false;
+    if (authLoading) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    setLoading(true);
+    setError("");
+    setMedia(null);
+    setCategoryName(null);
+    setActiveTab("broadcasts");
 
     async function loadMedia() {
-      if (!mediaId) {
-        setError("Không tìm thấy mã Media.");
-        setLoading(false);
-        return;
-      }
-
-      setLoading(true);
-      setError("");
-      setMedia(null);
-      setCategoryName(null);
-      setActiveTab("broadcasts");
-
       try {
-        const result = await mediaApi.getById(mediaId);
+        if (!mediaId || !facilityId || !user?.organizationId) {
+          throw new Error("Không xác định được Media hoặc cơ sở.");
+        }
+        const result = await mediaApi.getById(mediaId, signal);
+        if (signal.aborted) return;
 
-        if (cancelled) return;
+        if (!result || result.id !== mediaId || result.facilityId !== facilityId ||
+            result.organizationId !== user.organizationId) {
+          throw new Error("Media không thuộc cơ sở đang chọn.");
+        }
 
         setMedia(result);
-
+        setLoading(false);
         if (result.categoryId) {
           try {
             const category = await mediaCategoryApi.getById(result.categoryId);
-
-            if (!cancelled) {
-              setCategoryName(category.categoryName);
-            }
-          } catch (categoryError) {
-            console.error("Lỗi lấy lĩnh vực Media:", categoryError);
+            if (!signal.aborted) setCategoryName(category.categoryName);
+          } catch {
+            // Thông tin lĩnh vực không chặn hiển thị chi tiết.
           }
         }
       } catch (err) {
-        console.error("Lỗi lấy thông tin Media:", err);
-
-        if (!cancelled) {
-          setError("Không thể tải thông tin Media.");
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        if (signal.aborted) return;
+        const status = isAxiosError(err) ? err.response?.status : undefined;
+        setError(status === 403 ? "Bạn không có quyền xem Media này."
+          : status === 404 ? "Không tìm thấy Media."
+          : err instanceof Error && !isAxiosError(err) ? err.message
+          : "Không thể tải thông tin Media.");
+        setLoading(false);
       }
     }
 
     void loadMedia();
+    return () => controller.abort();
+  }, [mediaId, facilityId, retryMedia, authLoading, user?.userId, user?.organizationId]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [mediaId]);
+  useEffect(() => {
+    if (!media?.organizationId || !media.facilityId || media.id !== mediaId ||
+        media.facilityId !== facilityId || media.organizationId !== user?.organizationId) return;
+
+    let current = true;
+    setBroadcasts([]);
+    setBroadcastsError("");
+    setBroadcastsLoading(true);
+    void loadFacilityMediaBroadcasts(
+      media.id, media.organizationId, media.facilityId, user?.facilityId, () => current,
+    ).then((rows) => {
+      if (current) setBroadcasts(rows);
+    }).catch((err: unknown) => {
+      if (!current) return;
+      const status = isAxiosError(err) ? err.response?.status : undefined;
+      setBroadcastsError(status === 403
+        ? "Bạn không có quyền xem đầy đủ bản tin hoặc danh sách phát liên quan."
+        : "Không tải được đầy đủ bản tin sử dụng Media.");
+    }).finally(() => {
+      if (current) setBroadcastsLoading(false);
+    });
+
+    return () => { current = false; };
+  }, [media, mediaId, facilityId, user?.organizationId, user?.facilityId, retryBroadcasts]);
 
   const handleDownload = useCallback(async () => {
     if (!media || downloading) return;
@@ -142,7 +173,7 @@ function FacilityMediaDetail() {
   }, []);
 
   const actions = useMemo<AppActionPanelItem[]>(() => {
-    if (!media || loading || error) {
+    if (!media || loading || error || media.id !== mediaId || media.facilityId !== facilityId || media.organizationId !== user?.organizationId) {
       return [];
     }
 
@@ -161,7 +192,7 @@ function FacilityMediaDetail() {
         onClick: handleDownload,
       },
     ];
-  }, [media, loading, error, handleDelete, handleDownload]);
+  }, [media, mediaId, facilityId, user?.organizationId, loading, error, handleDelete, handleDownload]);
 
   useEffect(() => {
     setActions(actions);
@@ -171,7 +202,7 @@ function FacilityMediaDetail() {
     };
   }, [actions, setActions]);
 
-  if (loading) {
+  if (authLoading || loading || (media && (media.id !== mediaId || media.facilityId !== facilityId || media.organizationId !== user?.organizationId))) {
     return (
       <div className="facility-media-detail__state">
         <Spin size="large" />
@@ -182,7 +213,8 @@ function FacilityMediaDetail() {
 
   if (error || !media) {
     return (
-      <Alert type="error" showIcon message={error || "Không tìm thấy Media."} />
+      <Alert type="error" showIcon message={error || "Không tìm thấy Media."}
+        action={<button type="button" onClick={() => setRetryMedia((key) => key + 1)}>Thử lại</button>} />
     );
   }
 
@@ -202,25 +234,31 @@ function FacilityMediaDetail() {
 
         <div className="facility-media-detail__tab-content">
           {activeTab === "broadcasts" ? (
-            <>
-              <Alert
-                type="info"
-                showIcon
-                message="Chưa tích hợp dữ liệu bản tin sử dụng Media."
+            broadcastsLoading ? (
+              <div className="facility-media-detail__state">
+                <Spin />
+                <span>Đang tải bản tin sử dụng Media...</span>
+              </div>
+            ) : broadcastsError ? (
+              <Alert type="error" showIcon message={broadcastsError}
+                action={<button type="button" onClick={() => setRetryBroadcasts((key) => key + 1)}>Thử lại</button>} />
+            ) : (
+              <MediaBroadcastList
+                mediaId={media.id}
+                data={broadcasts}
+                readOnly
+                onView={(item) => navigate(`/broadcasts/${encodeURIComponent(item.id)}`)}
               />
-
-              <MediaBroadcastList mediaId={media.id} data={[]} />
-            </>
+            )
           ) : (
-            <>
-              <Alert
-                type="info"
-                showIcon
-                message="Chưa tích hợp dữ liệu theo dõi chia sẻ Media."
-              />
-
-              <MediaSharedFacilities mediaId={media.id} data={[]} />
-            </>
+            <MediaSharedFacilities
+              mediaId={media.id}
+              data={mapSharedFacilities(Array.isArray(media.sharedFacilityNames) ? media.sharedFacilityNames : [])}
+              hasShareDetails={false}
+              emptyText={Array.isArray(media.sharedFacilityNames)
+                ? "Chưa có cơ sở được chia sẻ"
+                : "Chưa có dữ liệu cơ sở chia sẻ"}
+            />
           )}
         </div>
       </section>

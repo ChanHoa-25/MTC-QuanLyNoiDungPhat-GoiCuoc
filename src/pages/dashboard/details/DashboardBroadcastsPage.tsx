@@ -2,13 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 
 import { authApi } from "../../../api/authApi";
 import { facilityApi } from "../../../api/facilityApi";
-import { broadcastApi } from "../../../api/broadcastApi";
 
 import type { Facility } from "../../../types/facility.types";
 
 import type { BroadcastListResponseDto } from "../../../types/broadcast.types";
 
-import { descendantIds } from "./useDashboardDetails";
+import { descendantIds, loadDashboardBroadcasts, scopeDashboardFacilities } from "../dashboardData";
 
 import {
   DetailLayout,
@@ -53,6 +52,19 @@ function groupBy(
   }));
 }
 
+function getBroadcastTypeLabel(item: BroadcastListResponseDto): string {
+  const display = item.broadcastTypeDisplay?.trim();
+  if (display) return display;
+
+  const rawType = item.broadcastType?.trim() ?? "";
+  const normalized = rawType.normalize("NFC").toLowerCase();
+  if (item.priority === 1 || ["khẩn cấp", "ưu tiên", "tin ưu tiên"].includes(normalized)) {
+    return "Tin ưu tiên";
+  }
+  if (["thường", "tin thường"].includes(normalized)) return "Tin thường";
+  return rawType || "Chưa xác định";
+}
+
 function formatDate(value: string | null) {
   if (!value) return "—";
 
@@ -82,8 +94,6 @@ function DashboardBroadcastsPage() {
       setError("");
       setFacilities([]);
       setBroadcasts([]);
-      setLoading(true);
-      setError("");
 
       try {
         const user = await authApi.getMe();
@@ -101,53 +111,19 @@ function DashboardBroadcastsPage() {
           throw new Error("Không thể tải danh sách cơ sở.");
         }
 
-        const allFacilities = facilityResult.data.filter(
-          (item) => item.organizationId === organizationId,
+        const scopedFacilities = scopeDashboardFacilities(
+          facilityResult.data,
+          organizationId,
+          user.facilityId,
         );
-
-        const allowedIds = user.facilityId
-          ? descendantIds(allFacilities, user.facilityId)
-          : new Set(allFacilities.map((item) => item.id));
-
-        const scopedFacilities = allFacilities.filter((item) =>
-          allowedIds.has(item.id),
+        const items = await loadDashboardBroadcasts(
+          organizationId,
+          user.facilityId,
+          new Set(scopedFacilities.map(({ id }) => id)),
+          () => alive,
         );
-
-        /* Lấy toàn bộ các trang bản tin */
-
-        const items: BroadcastListResponseDto[] = [];
-
-        let pageIndex = 1;
-        const pageSize = 100;
-
-        while (alive) {
-          const result = await broadcastApi.getList({
-            organizationId,
-            requestingFacilityId: user.facilityId || undefined,
-            pageIndex,
-            pageSize,
-          });
-
-          items.push(...result.items);
-          if (!alive) return;
-
-          if (!result || !Array.isArray(result.items)) {
-            throw new Error("Dữ liệu danh sách bản tin không hợp lệ.");
-          }
-
-          items.push(...result.items);
-          if (!result.hasNextPage || result.items.length === 0) {
-            break;
-          }
-
-          pageIndex += 1;
-        }
 
         if (!alive) return;
-
-        const uniqueItems = Array.from(
-          new Map(items.map((item) => [item.id, item])).values(),
-        );
 
         setFacilities(scopedFacilities);
         setFacilityId((current) =>
@@ -157,13 +133,7 @@ function DashboardBroadcastsPage() {
             : "",
         );
 
-        setBroadcasts(
-          uniqueItems.filter(
-            (item) =>
-              item.organizationId === organizationId &&
-              allowedIds.has(item.facilityId),
-          ),
-        );
+        setBroadcasts(items);
       } catch (err) {
         if (!alive) return;
 
@@ -212,7 +182,7 @@ function DashboardBroadcastsPage() {
   ========================= */
 
   const typeGroups = useMemo(
-    () => groupBy(filteredBroadcasts, (item) => item.broadcastType),
+    () => groupBy(filteredBroadcasts, getBroadcastTypeLabel),
     [filteredBroadcasts],
   );
 
@@ -231,6 +201,7 @@ function DashboardBroadcastsPage() {
     rows: BroadcastListResponseDto[],
   ) => (
     <DetailTable<BroadcastListResponseDto>
+      key={facilityId}
       title={title}
       rows={rows}
       columns={[
@@ -262,7 +233,7 @@ function DashboardBroadcastsPage() {
         },
         {
           label: "Loại bản tin",
-          value: item.broadcastType,
+          value: getBroadcastTypeLabel(item),
         },
         {
           label: "Loại nội dung",
@@ -345,7 +316,7 @@ function DashboardBroadcastsPage() {
             ? typeGroups.map((group) => (
                 <div key={group.name}>
                   {renderBroadcastTable(
-                    `Danh sách bản tin ${group.name.toLowerCase()}`,
+                    `Danh sách bản tin theo loại: ${group.name}`,
                     group.items,
                   )}
                 </div>

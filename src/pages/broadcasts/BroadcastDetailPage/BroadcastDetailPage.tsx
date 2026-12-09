@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Button, Empty, message, Spin } from "antd";
+import { Button, Empty, message, Modal, Spin } from "antd";
+import { isAxiosError } from "axios";
+import dayjs from "dayjs";
 import type { TableColumnsType } from "antd";
 import { Info, Play, Plus, CopyPlus } from "lucide-react";
 
@@ -11,6 +13,7 @@ import AppTable from "../../../components/common/AppTable";
 import AppTableActions from "../../../components/common/AppTableActions";
 
 import { useActionPanel } from "../../../contexts/ActionPanelContext";
+import { useAuth } from "../../../contexts/AuthContext";
 import { useFacility } from "../../../contexts/FacilityContext";
 import { broadcastApi } from "../../../api/broadcastApi";
 import { mediaApi } from "../../../api/mediaApi";
@@ -36,6 +39,7 @@ import type { AppStatusVariant } from "../../../components/common/AppStatusTag";
 
 import "./BroadcastDetailPage.css";
 import BroadcastHistory from "../BroadcastHistory/BroadcastHistory";
+import BroadcastSourcePreview from "./BroadcastSourcePreview";
 
 type DetailTab = "information" | "history";
 
@@ -50,10 +54,7 @@ const broadcastVariants: Record<BroadcastStatus, AppStatusVariant> = {
 };
 
 const formatDate = (date?: string | null): string => {
-  if (!date) return "-";
-
-  const [year, month, day] = date.split("-");
-  return `${day}/${month}/${year}`;
+  return date && dayjs(date).isValid() ? dayjs(date).format("DD/MM/YYYY") : "-";
 };
 
 const formatDuration = (seconds?: number | null): string => {
@@ -86,6 +87,7 @@ function BroadcastDetailPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { selectedFacilityId } = useFacility();
+  const { user } = useAuth();
 
   const isChildFacility = searchParams.get("tab") === "child-facility";
 
@@ -96,12 +98,17 @@ function BroadcastDetailPage() {
 
   const [activeTab, setActiveTab] = useState<DetailTab>("information");
   const [loading, setLoading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState("");
+  const [preview, setPreview] = useState<{ source: BroadcastSource; play: boolean }>();
+  const [dispatching, setDispatching] = useState(false);
 
   const [broadcast, setBroadcast] = useState<BroadcastDetailItem | undefined>(undefined);
 
   useEffect(() => {
     if (!id) return;
     let isMounted = true;
+    setLoadError("");
+    setPreview(undefined);
     setBroadcast(undefined);
     if (isChildFacility && !selectedFacilityId) {
       setLoading(false);
@@ -145,6 +152,9 @@ function BroadcastDetailPage() {
       .catch((err) => {
         console.error("Lỗi khi tải chi tiết bản tin từ API:", err);
         if (isMounted) {
+          setLoadError(isAxiosError(err) && err.response?.status === 403
+            ? "Bạn không có quyền xem bản tin này."
+            : err instanceof Error ? err.message : "Không tải được bản tin.");
           setBroadcast(undefined);
         }
       })
@@ -157,6 +167,43 @@ function BroadcastDetailPage() {
     };
   }, [id, selectedFacilityId, isChildFacility]);
 
+  const role = user?.role?.trim().toUpperCase();
+  const canCreate = role === "ADMINISTRATOR" || role === "CREATOR";
+  const canDispatch = Boolean(broadcast && !isChildFacility && !broadcast.isChildFacility &&
+    (canCreate || role === "IT") && broadcast.devices?.length &&
+    broadcast.approvalStatus === "approved" &&
+    ["not-playing", "scheduled", "waiting", "playing"].includes(broadcast.broadcastStatus));
+
+  const requestDispatch = useCallback(() => {
+    if (!id || !canDispatch || dispatching) return;
+    Modal.confirm({
+      title: "Điều phối bản tin ngay?",
+      content: `Gửi lệnh phát bản tin tới các thiết bị trực tuyến được phân công? Thao tác này sẽ phát trên thiết bị thật.`,
+      okText: "Điều phối",
+      cancelText: "Hủy",
+      onOk: async () => {
+        setDispatching(true);
+        try {
+          const current = await broadcastApi.getById(id, selectedFacilityId || undefined);
+          if (!current.approvedAt || current.isFromParent ||
+              !["Chưa phát", "Sắp tới lịch", "Đang phát", "Chờ phát", "Đã duyệt"].includes(current.status) ||
+              !current.schedules.some((schedule) => schedule.devices.length > 0)) {
+            throw new Error("Bản tin không còn đủ điều kiện điều phối.");
+          }
+          const { dispatchedCount } = await broadcastApi.dispatch(id);
+          if (dispatchedCount > 0) message.success(`Đã gửi lệnh phát tới ${dispatchedCount} thiết bị.`);
+          else message.warning("BE chưa gửi lệnh phát tới thiết bị nào.");
+        } catch (error) {
+          message.error(isAxiosError(error) ? error.response?.data?.message || "Không điều phối được bản tin."
+            : error instanceof Error ? error.message : "Không điều phối được bản tin.");
+          throw error;
+        } finally {
+          setDispatching(false);
+        }
+      },
+    });
+  }, [id, canDispatch, dispatching, selectedFacilityId]);
+
   // ActionPanel dùng chung từ MainLayout
   useEffect(() => {
     if (isChildFacility || !broadcast || activeTab === "history") {
@@ -165,24 +212,31 @@ function BroadcastDetailPage() {
     }
 
     setActions([
-      {
+      ...(canCreate ? [{
         key: "create",
         icon: <Plus />,
         tooltip: "Thêm bản tin",
         onClick: () => navigate("/broadcasts/create"),
-      },
+      }] : []),
       {
         key: "duplicate",
         icon: <CopyPlus />,
         tooltip: "Sao chép bản tin",
         disabled: true,
       },
+      ...(canDispatch ? [{
+        key: "dispatch",
+        icon: <Play />,
+        tooltip: "Điều phối tới thiết bị ngay",
+        onClick: requestDispatch,
+        disabled: dispatching,
+      }] : []),
     ]);
 
     return () => {
       setActions([]);
     };
-  }, [broadcast, activeTab, navigate, setActions, isChildFacility]);
+  }, [broadcast, activeTab, navigate, setActions, isChildFacility, canCreate, canDispatch, dispatching, requestDispatch]);
 
   if (loading && !broadcast) {
     return (
@@ -195,7 +249,7 @@ function BroadcastDetailPage() {
   if (!broadcast) {
     return (
       <div className="broadcast-detail__empty-page">
-        <Empty description="Không tìm thấy bản tin" />
+        <Empty description={loadError || "Không tìm thấy bản tin"} />
         <Button onClick={() => navigate(backToList)}>
           Quay lại danh sách bản tin
         </Button>
@@ -276,13 +330,13 @@ function BroadcastDetailPage() {
               key: "detail",
               icon: <Info size={16} />,
               tooltip: "Thông tin nguồn tin",
-              onClick: () => message.info(`Nguồn tin: ${record.name}`),
+              onClick: () => setPreview({ source: record, play: false }),
             },
             {
               key: "play",
               icon: <Play size={16} />,
-              tooltip: "Phát nguồn tin",
-              disabled: true,
+              tooltip: "Xem thử nguồn tin",
+              onClick: () => setPreview({ source: record, play: true }),
             },
           ]}
         />
@@ -461,9 +515,9 @@ function BroadcastDetailPage() {
                     broadcast.schedules.map((schedule) => (
                       <div key={schedule.id}>
                         <InfoRow label="Ngày phát:">
-                          {formatDate(schedule.startDate?.slice(0, 10))}
+                          {formatDate(schedule.startDate)}
                           {" - "}
-                          {formatDate(schedule.endDate?.slice(0, 10))}
+                          {formatDate(schedule.endDate)}
                         </InfoRow>
                         <InfoRow label="Giờ phát:">
                           <div className="broadcast-detail__time-list">
@@ -487,6 +541,17 @@ function BroadcastDetailPage() {
           </>
         )}
       </main>
+      {id && preview && (
+        <BroadcastSourcePreview
+          broadcastId={id}
+          facilityId={selectedFacilityId || undefined}
+          sourceId={preview.source.id}
+          title={preview.source.name}
+          isPlaylist={broadcast.sourceType === "Playlist"}
+          play={preview.play}
+          onClose={() => setPreview(undefined)}
+        />
+      )}
     </div>
   );
 }

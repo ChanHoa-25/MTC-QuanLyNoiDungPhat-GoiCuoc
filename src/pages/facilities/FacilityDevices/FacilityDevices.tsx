@@ -14,6 +14,7 @@ import AppTableActions from "../../../components/common/AppTableActions";
 import deviceApi from "../../../api/deviceApi";
 import deviceVendorApi from "../../../api/deviceVendorApi";
 import FacilityDeviceFormModal from "./FacilityDeviceFormModal";
+import { isDeviceConnected } from "../../devices/utils/deviceAdapter";
 
 import type {
   CreateDeviceRequest,
@@ -42,13 +43,6 @@ interface FacilityDevicesProps {
 type DeviceRow = FacilityDevice & { deviceVendorId?: string | null };
 
 function mapDevice(device: DeviceResponse, facilityName: string): DeviceRow {
-  const status = device.connectionStatus?.trim().toLowerCase();
-
-  const isConnected =
-    status === "connected" ||
-    status === "online" ||
-    status === "kết nối" ||
-    status === "đã kết nối";
   return {
     id: device.id,
     facilityId: device.facilityId,
@@ -63,11 +57,11 @@ function mapDevice(device: DeviceResponse, facilityName: string): DeviceRow {
     tag: device.tag ?? "",
     deviceGroup: device.deviceGroupId ?? undefined,
     description: device.description ?? "",
+    address: device.installationAddress ?? "",
     longitude: device.longitude != null ? String(device.longitude) : "",
     latitude: device.latitude != null ? String(device.latitude) : "",
-    locationMode: "manual",
     activityStatus: device.activeStatus ? "active" : "inactive",
-    connectionStatus: isConnected ? "connected" : "disconnected",
+    connectionStatus: isDeviceConnected(device.connectionStatus) ? "connected" : "disconnected",
   };
 }
 
@@ -269,25 +263,14 @@ function FacilityDevices({
       facilityId: facility.id,
       deviceCode: values.identifier.trim(),
       deviceName: values.name.trim(),
-      osType: values.osType,
-      description: values.description?.trim() || null,
+      osType: "Android", // BE uses Android as the default.
       ipAddress: values.ipAddress?.trim() || null,
       deviceVendorId: vendor.id,
       vendorName: vendor.vendorName,
-      deviceGroupId: values.deviceGroup || null,
-      activeStatus: values.activityStatus === "active",
       screenshotSizeInBytes: 0,
       simPhoneNumber: values.simPhoneNumber?.trim() || null,
       simSerialNumber: values.simSerial?.trim() || null,
       tag: values.tag?.trim() || null,
-      longitude:
-        values.locationMode === "manual" && values.longitude?.trim()
-          ? Number(values.longitude)
-          : null,
-      latitude:
-        values.locationMode === "manual" && values.latitude?.trim()
-          ? Number(values.latitude)
-          : null,
     };
 
     setSaving(true);
@@ -320,34 +303,33 @@ function FacilityDevices({
         return;
       }
 
+      if (current.latitude == null || current.longitude == null) {
+        message.error("Thiết bị chưa có tọa độ hợp lệ để giữ lại khi cập nhật.");
+        return;
+      }
+
       const payload: UpdateDeviceRequest = {
         organizationId: current.organizationId,
         facilityId: current.facilityId,
         deviceCode: current.deviceCode,
         deviceName: values.name.trim(),
-        description: values.description?.trim() || null,
+        description: current.description,
         serialNumber: current.serialNumber,
-        ipAddress: current.ipAddress,
+        ipAddress: values.ipAddress?.trim() || null,
         simPhoneNumber: values.simPhoneNumber?.trim() || null,
         simSerialNumber: values.simSerial?.trim() || null,
-        tag: current.tag,
+        tag: values.tag?.trim() || null,
         osType: current.osType,
         vendorName: vendor.vendorName,
         deviceVendorId: vendor.id,
-        deviceGroupId: values.deviceGroup || null,
-        activeStatus: values.activityStatus === "active",
+        deviceGroupId: current.deviceGroupId,
+        activeStatus: current.activeStatus,
         volume: current.volume,
         screenshotUrl: current.screenshotUrl,
         screenshotSizeInBytes: current.screenshotSizeInBytes ?? 0,
         lastScreenshotAt: current.lastScreenshotAt,
-        latitude:
-          values.locationMode === "manual" && values.latitude?.trim()
-            ? Number(values.latitude)
-            : current.latitude,
-        longitude:
-          values.locationMode === "manual" && values.longitude?.trim()
-            ? Number(values.longitude)
-            : current.longitude,
+        latitude: current.latitude,
+        longitude: current.longitude,
         installationAddress: current.installationAddress,
         connectionStatus: current.connectionStatus,
         playStatus: current.playStatus,
@@ -522,7 +504,6 @@ function FacilityDevices({
       <FacilityDeviceFormModal
         open={openCreate}
         mode="create"
-        facilityName={facility.facilityName}
         providers={providers}
         loading={saving || vendorsLoading}
         onCancel={() => {
@@ -534,7 +515,6 @@ function FacilityDevices({
         open={editingDevice !== null}
         mode="edit"
         initialValues={editingDevice}
-        facilityName={facility.facilityName}
         providers={providers}
         loading={saving || vendorsLoading}
         onCancel={() => {

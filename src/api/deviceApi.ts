@@ -36,9 +36,10 @@ const deviceApi = {
     return response.data.data;
   },
 
-  getById: async (id: string): Promise<DeviceResponse> => {
+  getById: async (id: string, signal?: AbortSignal): Promise<DeviceResponse> => {
     const response = await axiosInstance.get<ApiResponse<DeviceResponse>>(
-      `/devices/${id}`,
+      `/devices/${encodeURIComponent(id)}`,
+      { signal },
     );
 
     if (!response.data.success) {

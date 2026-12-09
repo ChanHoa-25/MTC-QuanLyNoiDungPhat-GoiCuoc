@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Key } from "react";
 import { Form, message } from "antd";
 import type { TableColumnsType } from "antd";
+import dayjs from "dayjs";
 
 import {
   Plus,
@@ -35,6 +36,7 @@ import type {
 } from "../../../components/common/AppStatusTag";
 import MediaRejectModal from "../../../components/media/MediaRejectModal/MediaRejectModal";
 import { useAuth } from "../../../contexts/AuthContext";
+import { armBroadcastDemo } from "../../../layouts/components/ScheduledBroadcastDemo";
 import { useFacility } from "../../../contexts/FacilityContext";
 import { broadcastApi } from "../../../api/broadcastApi";
 import { mapDtoToBroadcastItem, mapRepeatTypeToUi } from "../../../types/broadcast.types";
@@ -153,87 +155,101 @@ function FacilityBroadcasts({
   const [confirmAction, setConfirmAction] = useState<Exclude<ConfirmAction, "reject"> | null>(null);
   const [actionIds, setActionIds] = useState<string[]>([]);
 
-  const childType = isChildFacility && filters.type ? typeLabels[filters.type] : undefined;
-  const childStartDate = isChildFacility ? filters.dateRange[0]?.format("YYYY-MM-DD") : undefined;
-  const childEndDate = isChildFacility ? filters.dateRange[1]?.format("YYYY-MM-DD") : undefined;
+  const broadcastType = filters.type ? typeLabels[filters.type] : undefined;
+  const fromDate = filters.dateRange[0]?.format("YYYY-MM-DD");
+  const toDate = filters.dateRange[1]?.format("YYYY-MM-DD");
+  const { approvalStatus, broadcastStatus, repeatType, keyword } = filters;
 
   // Tải dữ liệu từ API
   const fetchBroadcasts = useCallback(async () => {
     const requestId = ++listRequestId.current;
     setLoading(true);
     try {
-      let mappedStatus: string | undefined = undefined;
-      if (filters.approvalStatus === "pending") mappedStatus = "Chờ duyệt";
-      else if (filters.approvalStatus === "rejected") mappedStatus = "Từ chối duyệt";
-      else if (filters.broadcastStatus === "playing") mappedStatus = "Đang phát";
-      else if (filters.broadcastStatus === "paused") mappedStatus = "Tạm ngưng";
-      else if (filters.broadcastStatus === "waiting") mappedStatus = "Chờ phát";
-      else if (filters.broadcastStatus === "finished") mappedStatus = "Đã kết thúc";
-      else if (filters.broadcastStatus === "scheduled") mappedStatus = "Sắp tới lịch";
-      else if (filters.broadcastStatus === "cancelled") mappedStatus = "Đã hủy";
-
-      let res;
-      if (isChildFacility) {
-        if (!selectedFacilityId) {
-          setBroadcasts([]);
-          setTotalItems(0);
-          setLoading(false);
-          return;
-        }
-        res = await broadcastApi.getSubFacilityBroadcasts(selectedFacilityId, {
-          search: filters.keyword || undefined,
-          status: mappedStatus ?? (filters.broadcastStatus ? broadcastLabels[filters.broadcastStatus] : undefined),
-          broadcastType: childType,
-          startDateFrom: childStartDate ? `${childStartDate}T00:00:00Z` : undefined,
-          startDateTo: childEndDate ? `${childEndDate}T00:00:00Z` : undefined,
-          pageIndex: currentPage,
-          pageSize,
-        });
-      } else {
-        res = await broadcastApi.getList({
-          facilityId: selectedFacilityId || undefined,
-          organizationId: selectedFacility?.organizationId || undefined,
-          status: mappedStatus,
-          search: filters.keyword || undefined,
-          pageIndex: currentPage,
-          pageSize,
-          requestingFacilityId: selectedFacilityId || undefined,
-        });
+      if (isChildFacility && !selectedFacilityId) {
+        setBroadcasts([]);
+        setTotalItems(0);
+        return;
       }
+      const status = approvalStatus && approvalStatus !== "approved"
+        ? approvalLabels[approvalStatus]
+        : broadcastStatus && broadcastStatus !== "not-playing"
+          ? broadcastLabels[broadcastStatus]
+          : undefined;
+      // BE only filters by one status and uses UTC start dates for its date query.
+      // Read candidate pages before applying the remaining UI filters.
+      const filterSchedules = Boolean(repeatType || fromDate || toDate);
+      const filterAll = filterSchedules || approvalStatus === "approved" ||
+        broadcastStatus === "not-playing" || Boolean(approvalStatus && broadcastStatus);
+      const fetchPage = (pageIndex: number) => {
+        const params = {
+          search: keyword.trim() || undefined,
+          status,
+          broadcastType,
+          startDateTo: toDate ? `${dayjs(toDate).add(1, "day").format("YYYY-MM-DD")}T00:00:00Z` : undefined,
+          pageIndex,
+          pageSize: filterAll ? 50 : pageSize,
+        };
+        return isChildFacility && selectedFacilityId
+          ? broadcastApi.getSubFacilityBroadcasts(selectedFacilityId, params)
+          : broadcastApi.getList({
+              ...params,
+              facilityId: selectedFacilityId || undefined,
+              organizationId: selectedFacility?.organizationId || undefined,
+              requestingFacilityId: selectedFacilityId || undefined,
+            });
+      };
+      const res = await fetchPage(filterAll ? 1 : currentPage);
 
       if (requestId !== listRequestId.current) return;
 
-      if (res && Array.isArray(res.items)) {
-        const mappedItems = await Promise.all(
-          res.items.map(async (dto) => {
+      const mapItems = (items: typeof res.items) => Promise.all(
+          items.map(async (dto) => {
             const item = mapDtoToBroadcastItem(dto);
-            if (!dto.totalSchedules && !item.startDate) return item;
+            if ((approvalStatus && item.approvalStatus !== approvalStatus) ||
+                (broadcastStatus && item.broadcastStatus !== broadcastStatus)) return null;
+            if (!dto.totalSchedules && !item.startDate) return filterSchedules ? null : item;
 
             try {
               const detail = isChildFacility && selectedFacilityId
                 ? await broadcastApi.getSubFacilityBroadcastDetail(selectedFacilityId, dto.id)
                 : await broadcastApi.getById(dto.id, selectedFacilityId || undefined);
-              const firstSchedule = detail.schedules?.slice().sort(
+              const schedules = detail.schedules?.slice().sort(
                 (a, b) => Date.parse(a.startDate) - Date.parse(b.startDate),
-              )[0];
-              const repeatType = firstSchedule?.repeatType;
+              ) ?? [];
+              const matchingSchedule = schedules.find((schedule) => {
+                const start = dayjs(schedule.startDate).format("YYYY-MM-DD");
+                const end = dayjs(schedule.endDate).format("YYYY-MM-DD");
+                return (!repeatType || mapRepeatTypeToUi(schedule.repeatType) === repeatType) &&
+                  (!fromDate || end >= fromDate) && (!toDate || start <= toDate);
+              });
+              if (filterSchedules && !matchingSchedule) return null;
               return {
                 ...item,
-                scheduleRepeatType: repeatType ? mapRepeatTypeToUi(repeatType) : undefined,
+                ...(matchingSchedule && {
+                  startDate: dayjs(matchingSchedule.startDate).format("YYYY-MM-DD"),
+                  endDate: dayjs(matchingSchedule.endDate).format("YYYY-MM-DD"),
+                  scheduleRepeatType: mapRepeatTypeToUi(matchingSchedule.repeatType),
+                  broadcastTimes: matchingSchedule.timeSlots?.map(({ startTime, endTime }) =>
+                    `${startTime.slice(0, 5)} - ${endTime.slice(0, 5)}`,
+                  ).join(", ") || undefined,
+                }),
               };
-            } catch {
+            } catch (error) {
+              if (filterSchedules) throw error;
               return item;
             }
           }),
-        );
+      );
+      const mappedItems = await mapItems(res.items);
+      for (let page = 2; filterAll && page <= res.totalPages; page += 1) {
         if (requestId !== listRequestId.current) return;
-
-        setBroadcasts(mappedItems);
-        setTotalItems(res.totalCount);
-      } else {
-        setBroadcasts([]);
-        setTotalItems(0);
+        mappedItems.push(...await mapItems((await fetchPage(page)).items));
       }
+      if (requestId !== listRequestId.current) return;
+      const matches = mappedItems.filter((item): item is BroadcastListItem => item !== null);
+      const offset = (currentPage - 1) * pageSize;
+      setBroadcasts(filterAll ? matches.slice(offset, offset + pageSize) : matches);
+      setTotalItems(filterAll ? matches.length : res.totalCount);
     } catch (error) {
       if (requestId !== listRequestId.current) return;
 
@@ -248,12 +264,13 @@ function FacilityBroadcasts({
     isChildFacility,
     selectedFacilityId,
     selectedFacility?.organizationId,
-    filters.approvalStatus,
-    filters.broadcastStatus,
-    filters.keyword,
-    childType,
-    childStartDate,
-    childEndDate,
+    approvalStatus,
+    broadcastStatus,
+    keyword,
+    repeatType,
+    broadcastType,
+    fromDate,
+    toDate,
     currentPage,
     pageSize,
   ]);
@@ -275,42 +292,6 @@ function FacilityBroadcasts({
     setSelectedRowKeys([]);
     setCurrentPage(1);
   };
-
-  // Lọc dữ liệu bổ sung phía client
-  const filteredBroadcasts = useMemo(() => {
-    return broadcasts.filter((item) => {
-      if (filters.type && item.type !== filters.type) {
-        return false;
-      }
-
-      if (filters.repeatType && item.scheduleRepeatType !== filters.repeatType) {
-        return false;
-      }
-
-      if (isChildFacility) {
-        return (!filters.approvalStatus || item.approvalStatus === filters.approvalStatus) &&
-          (!filters.broadcastStatus || item.broadcastStatus === filters.broadcastStatus);
-      }
-
-      const [fromDate, toDate] = filters.dateRange;
-
-      if (
-        fromDate &&
-        (!item.startDate || item.startDate < fromDate.format("YYYY-MM-DD"))
-      ) {
-        return false;
-      }
-
-      if (
-        toDate &&
-        (!item.startDate || item.startDate > toDate.format("YYYY-MM-DD"))
-      ) {
-        return false;
-      }
-
-      return true;
-    });
-  }, [broadcasts, filters, isChildFacility]);
 
   // Mở popup xác nhận
   const openConfirm = (action: ConfirmAction, ids: string[]) => {
@@ -376,7 +357,7 @@ function FacilityBroadcasts({
       }
 
       if (confirmAction === "approve") {
-        await Promise.all(
+        const approvedBroadcasts = await Promise.all(
           actionIds.map((id) =>
             broadcastApi.approve(id, { overwrite: false }, selectedFacilityId || undefined),
           ),
@@ -386,6 +367,14 @@ function FacilityBroadcasts({
             ? "Duyệt bản tin thành công"
             : `Đã duyệt ${actionIds.length} bản tin thành công`,
         );
+        // Chuyển bản tin vừa duyệt cho khung demo khi người dùng duyệt từng bản tin.
+        if (user?.userId && approvedBroadcasts.length === 1) {
+          armBroadcastDemo(
+            user.userId,
+            approvedBroadcasts[0],
+            selectedFacilityId || undefined,
+          );
+        }
       }
     } catch (err: any) {
       console.error("Thao tác bản tin thất bại:", err);
@@ -454,7 +443,7 @@ function FacilityBroadcasts({
   const canResume = (item: BroadcastItem) =>
     (canReview || canRemove) && item.type === "normal" && item.broadcastStatus === "paused" && item.canResume === true;
 
-  const selectedItems = filteredBroadcasts.filter((item) =>
+  const selectedItems = broadcasts.filter((item) =>
     selectedRowKeys.includes(item.id),
   );
   const selectedIds = selectedItems.map(({ id }) => id);
@@ -800,7 +789,7 @@ function FacilityBroadcasts({
           rowKey="id"
           loading={loading}
           columns={columns}
-          dataSource={filteredBroadcasts}
+          dataSource={broadcasts}
           selectable={showActions}
           selectedLabel="bản tin"
           rowSelection={
@@ -816,7 +805,7 @@ function FacilityBroadcasts({
           pagination={{
             current: currentPage,
             pageSize,
-            total: totalItems > 0 ? totalItems : filteredBroadcasts.length,
+            total: totalItems,
             onChange: (page, size) => {
               setSelectedRowKeys([]);
               setCurrentPage(page);

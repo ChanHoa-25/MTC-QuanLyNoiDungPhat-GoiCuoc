@@ -32,16 +32,18 @@ import {
   MEDIA_FILE_TYPE,
 } from "../constants/media.constants";
 import { downloadMedia } from "../../../utils/downloadMedia";
+import { useAuth } from "../../../contexts/AuthContext";
+import type { Facility } from "../types/facility.types";
+import FacilitiesShareModal from "./FacilitiesShareModal";
 import "./FacilityMedia.css";
 interface FacilityMediaProps {
-  facilityId: string;
+  facility: Facility;
   selectedIds: string[];
   onSelectionChange: (ids: string[]) => void;
   openCreate: boolean;
   onCloseCreate: () => void;
   deleteRequestId: number;
   approveRequestId: number;
-  onShare?: (media: FacilityMediaItem) => void;
 }
 const PAGE_SIZE = 10;
 const MEDIA_TYPE_OPTIONS = [
@@ -58,15 +60,23 @@ const APPROVAL_STATUS_OPTIONS = [
   { label: "Đang xử lý", value: "processing" },
 ];
 function FacilityMedia({
-  facilityId,
+  facility,
   selectedIds,
   onSelectionChange,
   openCreate,
   onCloseCreate,
   deleteRequestId,
   approveRequestId,
-  onShare,
 }: FacilityMediaProps) {
+  const facilityId = facility.id;
+  const { user } = useAuth();
+  const [shareMedia, setShareMedia] = useState<FacilityMediaItem | null>(null);
+  const role = user?.role?.toUpperCase();
+  const canShareMedia = Boolean(
+    user && facility.isActive && user.organizationId === facility.organizationId &&
+    ((role === "ADMINISTRATOR" && (!user.facilityId || user.facilityId === facilityId)) ||
+      (role === "CREATOR" && user.facilityId === facilityId)),
+  );
   // Dữ liệu từ Backend
   const [mediaList, setMediaList] = useState<FacilityMediaItem[]>([]);
   const [categoryNames, setCategoryNames] = useState<string[]>([]);
@@ -612,7 +622,9 @@ function FacilityMedia({
   };
   // Chia sẻ Media
   const handleShareMedia = (media: FacilityMediaItem) => {
-    onShare?.(media);
+    if (!canShareMedia || media.status !== "approved" ||
+        media.facilityId !== facilityId || media.organizationId !== facility.organizationId) return;
+    setShareMedia(media);
   };
   // Tải xuống Media
 
@@ -843,7 +855,7 @@ function FacilityMedia({
                 onView={handleViewMedia}
                 onEdit={handleEditMedia}
                 onReject={handleRejectMedia}
-                onShare={handleShareMedia}
+                onShare={canShareMedia && media.status === "approved" ? handleShareMedia : undefined}
                 onDownload={handleDownloadMedia}
               />
             ))}
@@ -893,6 +905,19 @@ function FacilityMedia({
         }}
         onConfirm={handleConfirmRejectMedia}
       />
+      {canShareMedia && shareMedia && (
+        <FacilitiesShareModal
+          key={shareMedia.id}
+          media={shareMedia}
+          facility={facility}
+          onCancel={() => setShareMedia(null)}
+          onShared={(count) => {
+            message.success(`Đã chia sẻ Media đến ${count} cơ sở.`);
+            setReloadKey((key) => key + 1);
+          }}
+        />
+      )}
+
       {previewMedia && (
         <FacilityMediaPreview
           key={previewMedia.id}

@@ -14,8 +14,6 @@ import FacilityFormModal from "./components/FacilityFormModal";
 
 import FacilityTabContent from "./components/FacilityTabContent/FacilityTabContent";
 
-import FacilitiesShareModal from "./FacilityMedia/FacilitiesShareModal";
-
 import type { Facility } from "./types/facility.types";
 
 import { facilityTabs, useFacilityTabs } from "./hooks/useFacilityTabs";
@@ -167,7 +165,6 @@ function FacilitiesPage() {
   const [openCreatePlaylist, setOpenCreatePlaylist] = useState(false);
 
   const [deletePlaylistRequestId, setDeletePlaylistRequestId] = useState(0);
-  const [shareOpen, setShareOpen] = useState(false);
   const resetTabState = () => {
     resetSelection();
 
@@ -184,7 +181,6 @@ function FacilitiesPage() {
 
     setOpenCreateMedia(false);
     setOpenDeleteMedia(false);
-    setShareOpen(false);
   };
   const handleSelectFacility = (facility: Facility) => {
     setSelectedFacilityId(facility.id);
@@ -446,7 +442,6 @@ function FacilitiesPage() {
             onCloseCreateMedia={() => setOpenCreateMedia(false)}
             deleteMediaRequestId={deleteMediaRequestId}
             approveMediaRequestId={approveMediaRequestId}
-            onShareMedia={() => setShareOpen(true)}
             selectedTemplateKeys={selectedTemplateKeys}
             setSelectedTemplateKeys={setSelectedTemplateKeys}
             openCreateTemplate={openCreateTemplate}
@@ -498,14 +493,6 @@ function FacilitiesPage() {
         onConfirmDeleteMedia={handleConfirmDeleteMedia}
       />
 
-      <FacilitiesShareModal
-        open={shareOpen}
-        onCancel={() => setShareOpen(false)}
-        onShare={(selectedIds) => {
-          console.log("Cơ sở được chia sẻ:", selectedIds);
-          setShareOpen(false);
-        }}
-      />
     </div>
   );
 }

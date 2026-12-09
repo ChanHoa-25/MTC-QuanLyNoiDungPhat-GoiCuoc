@@ -1,4 +1,5 @@
 import axiosInstance from "./axiosInstance";
+import { packageApi } from "./packageApi";
 import type { ApiResponse } from "../types/api.types";
 
 export interface SubscriptionItem {
@@ -135,6 +136,7 @@ export const subscriptionApi = {
   // Lấy giới hạn thiết bị và dung lượng của tổ chức
   getOrganizationQuota: async (
     organizationId?: string,
+    { strict = false }: { strict?: boolean } = {},
   ): Promise<OrganizationQuota> => {
     const emptyQuota: OrganizationQuota = {
       maxDevices: null,
@@ -144,8 +146,8 @@ export const subscriptionApi = {
     if (!organizationId) return emptyQuota;
 
     const [subs, pkgs] = await Promise.all([
-      subscriptionApi.getSubscriptions(),
-      subscriptionApi.getPackages(),
+      strict ? subscriptionApi.getSubscriptionsStrict() : subscriptionApi.getSubscriptions(),
+      strict ? packageApi.getAll() : subscriptionApi.getPackages(),
     ]);
 
     const now = Date.now();
@@ -169,6 +171,9 @@ export const subscriptionApi = {
     if (!orgSub) return emptyQuota;
 
     const pkg = pkgs.find((item) => item.id === orgSub.packageId);
+    if (strict && orgSub.customStorageGB == null && pkg?.maxStorageGB == null) {
+      throw new Error("Không xác định được hạn mức dung lượng của gói cước.");
+    }
 
     return {
       maxDevices: orgSub.customMaxDevices ?? pkg?.maxDevices ?? null,

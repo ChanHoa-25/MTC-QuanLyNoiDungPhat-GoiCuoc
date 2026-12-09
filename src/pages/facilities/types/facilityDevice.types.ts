@@ -1,6 +1,5 @@
 export type DeviceActivityStatus = "active" | "inactive";
 export type DeviceConnectionStatus = "connected" | "disconnected";
-export type DeviceLocationMode = "gps" | "manual";
 
 export interface FacilityDevice {
   id: string;
@@ -18,9 +17,6 @@ export interface FacilityDevice {
   tag?: string;
 
   deviceGroup?: string;
-  width?: number;
-  height?: number;
-  locationMode?: DeviceLocationMode;
   description?: string;
 
   address?: string;
@@ -31,20 +27,10 @@ export interface FacilityDevice {
 export interface FacilityDeviceFormValues {
   name: string;
   identifier: string;
-  osType: string;
-  activityStatus: DeviceActivityStatus;
-  deviceGroup?: string;
   provider: string;
   simSerial: string;
   simPhoneNumber: string;
-  width?: number;
-  height?: number;
-  locationMode: DeviceLocationMode;
-  longitude?: string;
-  latitude?: string;
-  description?: string;
 
   ipAddress?: string;
-  password?: string;
   tag?: string;
 }

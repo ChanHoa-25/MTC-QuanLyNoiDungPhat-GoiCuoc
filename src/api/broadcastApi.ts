@@ -27,6 +27,22 @@ const checkResult = <T>(result: ApiResponse<T>): T => {
   return result.data;
 };
 
+const checkConfirmed = (result: ApiResponse<boolean>): true => {
+  if (checkResult(result) !== true) {
+    throw new Error(result.message || "BE chưa xác nhận thao tác trên bản tin.");
+  }
+  return true;
+};
+
+interface BroadcastContentMetadata {
+  broadcastId: string;
+  broadcastName: string;
+  broadcastCode: string;
+  mediaId: string | null;
+  playlistId: string | null;
+  status: string;
+}
+
 export const broadcastApi = {
   // USR-BRD-01: Lấy danh sách bản tin (lọc, tìm kiếm, phân trang)
   getList: async (
@@ -55,10 +71,26 @@ export const broadcastApi = {
   getContent: async (
     id: string,
     requestingFacilityId?: string,
-  ): Promise<BroadcastDetailResponseDto> => {
-    const response = await axiosInstance.get<BroadcastDetailApiResponse>(
+  ): Promise<BroadcastContentMetadata> => {
+    const response = await axiosInstance.get<ApiResponse<BroadcastContentMetadata>>(
       `/Broadcasts/${encodeURIComponent(id)}/content`,
       { params: requestingFacilityId ? { requestingFacilityId } : undefined },
+    );
+    return checkResult(response.data);
+  },
+
+  getContentStream: async (id: string, requestingFacilityId?: string, signal?: AbortSignal) => {
+    const response = await axiosInstance.get<Blob>(`/Broadcasts/${encodeURIComponent(id)}/content`, {
+      params: { requestingFacilityId },
+      responseType: "blob",
+      signal,
+    });
+    return response.data;
+  },
+
+  dispatch: async (id: string) => {
+    const response = await axiosInstance.post<ApiResponse<{ dispatchedCount: number }>>(
+      `/Broadcasts/${encodeURIComponent(id)}/dispatch`,
     );
     return checkResult(response.data);
   },
@@ -130,7 +162,7 @@ export const broadcastApi = {
       `/Broadcasts/${encodeURIComponent(id)}`,
       { params: requestingFacilityId ? { requestingFacilityId } : undefined },
     );
-    return checkResult(response.data);
+    return checkConfirmed(response.data);
   },
 
   // USR-BRD-06: Phê duyệt bản tin
@@ -172,7 +204,7 @@ export const broadcastApi = {
       data,
       { params: requestingFacilityId ? { requestingFacilityId } : undefined },
     );
-    return checkResult(response.data);
+    return checkConfirmed(response.data);
   },
 
   // USR-BRD-09: Tạm ngưng phát sóng
@@ -235,6 +267,6 @@ export const broadcastApi = {
     const response = await axiosInstance.delete<ApiResponse<boolean>>(
       `/Broadcasts/schedules/${encodeURIComponent(scheduleId)}`,
     );
-    return checkResult(response.data);
+    return checkConfirmed(response.data);
   },
 };

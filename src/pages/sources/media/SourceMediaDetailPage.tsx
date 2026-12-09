@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Empty, message, Spin } from "antd";
+import { useEffect, useMemo, useState } from "react";
+import { Alert, Empty, Spin } from "antd";
+import { isAxiosError } from "axios";
 import { Undo2, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 
-import AppConfirmModal from "../../../components/common/AppConfirmModal";
+import { useAuth } from "../../../contexts/AuthContext";
+import { loadFacilityMediaBroadcasts } from "../../facilities/FacilityMedia/FacilityMediaDetail/facilityMediaUsage";
 import AppTabs from "../../../components/common/AppTabs";
 import type { AppTabItem } from "../../../components/common/AppTabs";
 import MediaOverview from "../../../components/media/MediaOverview/MediaOverview";
@@ -24,8 +26,6 @@ const TABS: AppTabItem[] = [
   { key: "broadcasts", label: "Danh sách bản tin sử dụng" },
   { key: "shared-facilities", label: "Danh sách cơ sở được chia sẻ" },
 ];
-// TODO: Kết nối API khi Backend hỗ trợ
-const EMPTY_BROADCASTS: BroadcastItem[] = [];
 
 const approvalLabels: Record<string, string> = {
   pending: "Chờ duyệt",
@@ -37,14 +37,17 @@ function SourceMediaDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { setActions } = useActionPanel();
-  const [messageApi, contextHolder] = message.useMessage();
+  const { user, loading: authLoading } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [media, setMedia] = useState<SourceMediaItem | null>(null);
 
   const [activeTab, setActiveTab] = useState("broadcasts");
 
-  const [deleteMediaOpen, setDeleteMediaOpen] = useState(false);
+  const [broadcasts, setBroadcasts] = useState<BroadcastItem[]>([]);
+  const [broadcastsLoading, setBroadcastsLoading] = useState(true);
+  const [broadcastsError, setBroadcastsError] = useState("");
+  const [broadcastsRetry, setBroadcastsRetry] = useState(0);
 
   // Nạp chi tiết media từ API
   useEffect(() => {
@@ -63,7 +66,7 @@ function SourceMediaDetailPage() {
       try {
         const [item, categories] = await Promise.all([
           mediaApi.getById(id),
-          mediaCategoryApi.getAll(),
+          mediaCategoryApi.getAll().catch(() => []),
         ]);
 
         const categoryMap: Record<string, string> = {};
@@ -72,7 +75,7 @@ function SourceMediaDetailPage() {
           categoryMap[category.id] = category.categoryName;
         });
 
-        if (isMounted) {
+        if (isMounted && item?.id === id) {
           setMedia(mapMediaApiItemToSourceMediaItem(item, categoryMap));
         }
       } catch (error) {
@@ -129,9 +132,46 @@ function SourceMediaDetailPage() {
     [media?.id, media?.sharedFacilityNames],
   );
 
-  const openDeleteMedia = useCallback(() => setDeleteMediaOpen(true), []);
+  const mediaId = media?.id;
+  const organizationId = media?.organizationId;
+  const facilityId = media?.facilityId;
+  const requestingFacilityId = user?.facilityId;
+  const userOrganizationId = user?.organizationId;
+  const userId = user?.userId;
+
   useEffect(() => {
-    if (!media) {
+    if (activeTab !== "broadcasts") return;
+
+    setBroadcasts([]);
+    setBroadcastsError("");
+    setBroadcastsLoading(true);
+    if (authLoading || !mediaId || mediaId !== id) return;
+
+    if (!userId || !organizationId || !facilityId || organizationId !== userOrganizationId) {
+      setBroadcastsError("Không xác định được phạm vi xem bản tin của Media.");
+      setBroadcastsLoading(false);
+      return;
+    }
+
+    let current = true;
+    void loadFacilityMediaBroadcasts(
+      mediaId, organizationId, facilityId, requestingFacilityId, () => current,
+    ).then((rows) => {
+      if (current) setBroadcasts(rows);
+    }).catch((error: unknown) => {
+      if (!current) return;
+      setBroadcastsError(isAxiosError(error) && error.response?.status === 403
+        ? "Bạn không có quyền xem đầy đủ bản tin hoặc danh sách phát liên quan."
+        : "Không thể tải đầy đủ danh sách bản tin sử dụng Media.");
+    }).finally(() => {
+      if (current) setBroadcastsLoading(false);
+    });
+
+    return () => { current = false; };
+  }, [activeTab, authLoading, id, mediaId, organizationId, facilityId, requestingFacilityId, userOrganizationId, userId, broadcastsRetry]);
+
+  useEffect(() => {
+    if (!media || media.id !== id) {
       setActions([]);
       return;
     }
@@ -146,20 +186,20 @@ function SourceMediaDetailPage() {
       {
         key: "delete-media-detail",
         icon: <Trash2 />,
-        tooltip: "Xóa file media",
+        tooltip: "Xóa file media (API chưa hỗ trợ)",
         danger: true,
-        onClick: openDeleteMedia,
+        disabled: true,
       },
     ]);
 
     return () => setActions([]);
-  }, [media, navigate, openDeleteMedia, setActions]);
+  }, [media, id, navigate, setActions]);
 
   useEffect(() => {
     setActiveTab("broadcasts");
   }, [id]);
 
-  if (loading) {
+  if (loading || (media && media.id !== id)) {
     return (
       <div
         style={{
@@ -184,25 +224,8 @@ function SourceMediaDetailPage() {
     );
   }
 
-  const confirmDeleteMedia = async () => {
-    if (!media) return;
-    try {
-      await mediaApi.delete(media.id);
-      messageApi.success("Đã xóa file media thành công");
-      navigate(ROUTES.SOURCE_MEDIA);
-    } catch (err: any) {
-      console.error("Lỗi khi xóa media:", err);
-      messageApi.error(
-        `Không thể xóa media: ${err?.response?.data?.message || err?.message || "Lỗi máy chủ"}`,
-      );
-    }
-    setDeleteMediaOpen(false);
-  };
-
   return (
     <div className="source-media-detail source-media-detail--shared">
-      {contextHolder}
-
       <section className="source-media-detail__overview">
         <MediaOverview media={overview} />
       </section>
@@ -211,30 +234,34 @@ function SourceMediaDetailPage() {
         <AppTabs items={TABS} activeKey={activeTab} onChange={setActiveTab} />
 
         {activeTab === "broadcasts" ? (
-          <MediaBroadcastList
-            key={`broadcasts-${media.id}`}
-            mediaId={media.id}
-            data={EMPTY_BROADCASTS}
-          />
+          broadcastsLoading ? (
+            <div role="status"><Spin /> Đang tải bản tin sử dụng Media…</div>
+          ) : broadcastsError ? (
+            <Alert
+              type="error"
+              showIcon
+              message={broadcastsError}
+              action={<button type="button" onClick={() => setBroadcastsRetry((n) => n + 1)}>Thử lại</button>}
+            />
+          ) : (
+            <MediaBroadcastList
+              key={`broadcasts-${media.id}`}
+              mediaId={media.id}
+              data={broadcasts}
+              readOnly
+              onView={(item) => navigate(`${ROUTES.BROADCASTS}/${encodeURIComponent(item.id)}`)}
+            />
+          )
         ) : (
           <MediaSharedFacilities
             key={`facilities-${media.id}`}
             mediaId={media.id}
             data={sharedFacilities}
+            hasShareDetails={false}
           />
         )}
       </section>
 
-      <AppConfirmModal
-        open={deleteMediaOpen}
-        type="delete"
-        title="Xác nhận xóa nguồn tin"
-        description="Bạn có chắc chắn muốn xóa file media này khỏi hệ thống? Thao tác này không thể hoàn tác."
-        confirmText="Xác nhận"
-        cancelText="Hủy"
-        onConfirm={confirmDeleteMedia}
-        onCancel={() => setDeleteMediaOpen(false)}
-      />
     </div>
   );
 }

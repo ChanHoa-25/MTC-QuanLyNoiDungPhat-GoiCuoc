@@ -1,182 +1,137 @@
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { TableColumnsType } from "antd";
-import { Alert, Form } from "antd";
+import { Alert, Button, Form, Spin } from "antd";
 
-import AppFilter, {
-  AppFilterField,
-} from "../../../../components/common/AppFilter";
-
+import AppFilter, { AppFilterField } from "../../../../components/common/AppFilter";
 import AppSelect from "../../../../components/common/AppSelect";
 import AppSearch from "../../../../components/common/AppSearch";
 import AppDateRangePicker from "../../../../components/common/AppDateRangePicker";
-
+import type { DateRangeValue } from "../../../../components/common/AppDateRangePicker";
 import PlaylistUsedNews from "../../../../components/playlists/PlaylistUsedNews/PlaylistUsedNews";
-
 import { useActionPanel } from "../../../../contexts/ActionPanelContext";
-
-import type { FacilityPlaylistNews } from "../../types/facilityPlaylistNews.types";
+import { useAuth } from "../../../../contexts/AuthContext";
+import { loadFacilityPlaylistUsage } from "./facilityPlaylistUsage";
+import type { FacilityPlaylistUsage } from "./facilityPlaylistUsage";
 
 interface FacilityPlaylistUsedNewsProps {
   playlistId: string;
+  organizationId: string;
+  facilityId: string;
 }
 
-const allOptions = [{ label: "Tất cả", value: "all" }];
-
-const columns: TableColumnsType<FacilityPlaylistNews> = [
-  {
-    title: "Mã bản tin",
-    dataIndex: "code",
-    key: "code",
-    width: 110,
-    ellipsis: true,
-  },
-  {
-    title: "Tiêu đề",
-    dataIndex: "title",
-    key: "title",
-    width: 190,
-    ellipsis: true,
-  },
-  {
-    title: "Loại bản tin",
-    dataIndex: "newsType",
-    key: "newsType",
-    width: 115,
-  },
-  {
-    title: "Trạng thái duyệt",
-    dataIndex: "approvalStatus",
-    key: "approvalStatus",
-    width: 130,
-  },
-  {
-    title: "Trạng thái phát",
-    dataIndex: "broadcastStatus",
-    key: "broadcastStatus",
-    width: 125,
-  },
-  {
-    title: "Kiểu lặp",
-    dataIndex: "repeatType",
-    key: "repeatType",
-    width: 135,
-  },
-  {
-    title: "Ngày phát",
-    key: "broadcastDate",
-    width: 145,
-  },
-  {
-    title: "Giờ phát",
-    dataIndex: "broadcastTime",
-    key: "broadcastTime",
-    width: 160,
-  },
-  {
-    title: "Cơ sở phát",
-    dataIndex: "facilityName",
-    key: "facilityName",
-    width: 150,
-    ellipsis: true,
-  },
-  {
-    title: "Người tạo",
-    dataIndex: "createdBy",
-    key: "createdBy",
-    width: 130,
-    ellipsis: true,
-  },
-  {
-    title: "Hành động",
-    key: "actions",
-    width: 100,
-    align: "right",
-  },
+const columns: TableColumnsType<FacilityPlaylistUsage> = [
+  { title: "Mã bản tin", dataIndex: "code", width: 110, ellipsis: true },
+  { title: "Tiêu đề", dataIndex: "title", width: 190, ellipsis: true },
+  { title: "Loại bản tin", dataIndex: "newsType", width: 115 },
+  { title: "Trạng thái duyệt", dataIndex: "approvalStatus", width: 130 },
+  { title: "Trạng thái phát", dataIndex: "broadcastStatus", width: 125, render: (value) => value ?? "—" },
+  { title: "Kiểu lặp", dataIndex: "repeatType", width: 135, render: (value) => value ?? "—" },
+  { title: "Ngày phát", dataIndex: "broadcastDate", width: 145 },
+  { title: "Giờ phát", dataIndex: "broadcastTime", width: 160 },
+  { title: "Cơ sở phát", dataIndex: "facilityName", width: 150, ellipsis: true },
+  { title: "Người tạo", dataIndex: "createdBy", width: 130, ellipsis: true },
 ];
 
-function FacilityPlaylistUsedNews({
-  playlistId,
-}: FacilityPlaylistUsedNewsProps) {
+const selectFields = [
+  ["newsType", "Loại bản tin"],
+  ["approvalStatus", "Trạng thái duyệt"],
+  ["broadcastStatus", "Trạng thái phát"],
+  ["repeatType", "Kiểu lặp"],
+] as const;
+type Field = (typeof selectFields)[number][0];
+
+function FacilityPlaylistUsedNews({ playlistId, organizationId, facilityId }: FacilityPlaylistUsedNewsProps) {
   const { setActions } = useActionPanel();
+  const { user, loading: authLoading } = useAuth();
+  const userOrganizationId = user?.organizationId;
+  const requestingFacilityId = user?.facilityId;
+  const userId = user?.userId;
+  const [news, setNews] = useState<FacilityPlaylistUsage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [selectors, setSelectors] = useState<Partial<Record<Field, string>>>({});
+  const [keyword, setKeyword] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeValue>([null, null]);
 
   useEffect(() => {
     setActions([]);
-
-    return () => {
-      setActions([]);
-    };
+    return () => { setActions([]); };
   }, [setActions]);
+
+  useEffect(() => {
+    let alive = true;
+    setNews([]);
+    setError("");
+    setLoading(true);
+    if (authLoading) return;
+    if (!userId || userOrganizationId !== organizationId) {
+      setError("Không xác định được quyền xem bản tin của tổ chức này.");
+      setLoading(false);
+      return;
+    }
+    void loadFacilityPlaylistUsage(playlistId, organizationId, facilityId, requestingFacilityId, () => alive)
+      .then((rows) => { if (alive) setNews(rows); })
+      .catch(() => { if (alive) setError("Không thể tải đầy đủ bản tin sử dụng danh sách phát tại cơ sở này."); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [playlistId, organizationId, facilityId, requestingFacilityId, userId, userOrganizationId, authLoading, revision]);
+
+  const from = dateRange[0]?.format("YYYY-MM-DD");
+  const to = dateRange[1]?.format("YYYY-MM-DD");
+  const filtered = useMemo(() => {
+    const query = keyword.trim().toLocaleLowerCase("vi");
+    return news.filter((row) => {
+      if (query && ![row.code, row.title].some((field) => field?.toLocaleLowerCase("vi").includes(query))) return false;
+      if (from && (!row.startDay || row.startDay < from)) return false;
+      if (to && (!row.startDay || row.startDay > to)) return false;
+      return selectFields.every(([key]) => !selectors[key] || selectors[key] === row[key]);
+    });
+  }, [news, keyword, from, to, selectors]);
 
   const filters = (
     <AppFilter showActions={false} gap={10}>
-      <AppFilterField width="13%">
-        <Form.Item label="Loại bản tin">
-          <AppSelect width="100%" value="all" options={allOptions} disabled />
-        </Form.Item>
-      </AppFilterField>
-
-      <AppFilterField width="13%">
-        <Form.Item label="Trạng thái duyệt">
-          <AppSelect width="100%" value="all" options={allOptions} disabled />
-        </Form.Item>
-      </AppFilterField>
-
-      <AppFilterField width="13%">
-        <Form.Item label="Trạng thái phát">
-          <AppSelect width="100%" value="all" options={allOptions} disabled />
-        </Form.Item>
-      </AppFilterField>
-
-      <AppFilterField width="13%">
-        <Form.Item label="Kiểu lặp">
-          <AppSelect width="100%" value="all" options={allOptions} disabled />
-        </Form.Item>
-      </AppFilterField>
-
+      {selectFields.map(([key, label]) => {
+        const values = [...new Set(news.map((row) => row[key]).filter((value): value is string => Boolean(value) && value !== "—"))];
+        return (
+          <AppFilterField key={key} width="13%">
+            <Form.Item label={label}>
+              <AppSelect
+                width="100%"
+                value={selectors[key] ?? ""}
+                options={[{ label: "Tất cả", value: "" }, ...values.map((value) => ({ value, label: value }))]}
+                onChange={(value) => setSelectors((previous) => ({ ...previous, [key]: String(value ?? "") }))}
+              />
+            </Form.Item>
+          </AppFilterField>
+        );
+      })}
       <AppFilterField width="25%">
         <Form.Item label="Thời gian bắt đầu phát">
-          <AppDateRangePicker
-            width="100%"
-            value={[null, null]}
-            onChange={() => {}}
-            disabled
-          />
+          <AppDateRangePicker width="100%" value={dateRange} onChange={(value) => setDateRange(value ?? [null, null])} />
         </Form.Item>
       </AppFilterField>
-
       <AppFilterField width="19%">
         <Form.Item label="Từ khóa">
-          <AppSearch
-            width="100%"
-            value=""
-            onChange={() => {}}
-            placeholder="Nhập mã hoặc tiêu đề bản tin"
-            disabled
-          />
+          <AppSearch width="100%" value={keyword} onChange={setKeyword} placeholder="Nhập mã hoặc tiêu đề bản tin" />
         </Form.Item>
       </AppFilterField>
     </AppFilter>
   );
 
-  return (
-    <>
-      <Alert
-        type="info"
-        showIcon
-        message="Chưa hỗ trợ truy vấn bản tin sử dụng danh sách phát."
-        description="Dữ liệu sẽ được hiển thị khi API liên kết bản tin với danh sách phát được bổ sung."
-        style={{ marginBottom: 16 }}
-      />
+  if (loading) return <div role="status"><Spin /> Đang tải bản tin sử dụng…</div>;
+  if (error) return <Alert type="error" showIcon message={error} action={<Button onClick={() => setRevision((n) => n + 1)}>Thử lại</Button>} />;
 
-      <PlaylistUsedNews<FacilityPlaylistNews>
-        tableKey={playlistId}
-        data={[]}
-        columns={columns}
-        selectedRowKeys={[]}
-        onSelectionChange={() => {}}
-        filters={filters}
-      />
-    </>
+  return (
+    <PlaylistUsedNews<FacilityPlaylistUsage>
+      tableKey={JSON.stringify([playlistId, facilityId, keyword, from, to, selectors])}
+      data={filtered}
+      columns={columns}
+      selectedRowKeys={[]}
+      onSelectionChange={() => {}}
+      selectable={false}
+      filters={filters}
+    />
   );
 }
 

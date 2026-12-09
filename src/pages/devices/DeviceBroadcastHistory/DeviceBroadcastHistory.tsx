@@ -29,6 +29,7 @@ interface BroadcastHistoryRow {
   id: string;
   deviceId: string;
   title: string;
+  isOffline: boolean;
   duration: string;
   startTime: string;
   endTime: string;
@@ -38,9 +39,7 @@ type DateRange = [Dayjs | null, Dayjs | null];
 
 const PAGE_SIZE = 10;
 
-function formatDuration(start: string, end: string | null | undefined): string {
-  if (!end) return "Chưa kết thúc";
-
+function formatDuration(start: string, end: string): string {
   const seconds = Math.max(0, dayjs(end).diff(dayjs(start), "second"));
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
@@ -52,13 +51,22 @@ function formatDuration(start: string, end: string | null | undefined): string {
 }
 
 function mapHistory(item: DevicePlayHistoryItem): BroadcastHistoryRow {
+  const isOffline = item.playResult === "Thiết bị offline";
+  const endTime = isOffline ? "" : (item.endedAt ?? "");
+  const duration = endTime
+    ? formatDuration(item.startedAt, endTime)
+    : item.playResult === "Đang phát"
+      ? "Chưa kết thúc"
+      : "—";
+
   return {
     id: item.id,
     deviceId: item.deviceId,
     title: item.broadcastName || item.broadcastCode,
-    duration: formatDuration(item.startedAt, item.endedAt),
+    isOffline,
+    duration,
     startTime: item.startedAt,
-    endTime: item.endedAt ?? "",
+    endTime,
   };
 }
 
@@ -217,7 +225,10 @@ function DeviceBroadcastHistory({ deviceId }: DeviceBroadcastHistoryProps) {
         dataIndex: "startTime",
         key: "startTime",
         width: 240,
-        render: (value: string) => dayjs(value).format("DD/MM/YYYY HH:mm:ss"),
+        render: (value: string, row) =>
+          row.isOffline
+            ? "Không phát (mất kết nối)"
+            : dayjs(value).format("DD/MM/YYYY HH:mm:ss"),
       },
       {
         title: "Thời gian kết thúc phát",

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isAxiosError } from "axios";
 
 import { authApi } from "../../../api/authApi";
 import { facilityApi } from "../../../api/facilityApi";
@@ -9,31 +10,9 @@ import type { MediaApiItem } from "../../../api/mediaApi";
 import type { Facility } from "../../../types/facility.types";
 import type { DeviceResponse } from "../../../types/device.types";
 
-export function descendantIds(
-  facilities: Facility[],
-  rootId: string,
-): Set<string> {
-  const ids = new Set<string>([rootId]);
+import { scopeDashboardFacilities } from "../dashboardData";
 
-  let changed = true;
-
-  while (changed) {
-    changed = false;
-
-    facilities.forEach((facility) => {
-      if (
-        facility.parentId &&
-        ids.has(facility.parentId) &&
-        !ids.has(facility.id)
-      ) {
-        ids.add(facility.id);
-        changed = true;
-      }
-    });
-  }
-
-  return ids;
-}
+export { descendantIds } from "../dashboardData";
 
 export function useDashboardDetails(includeMedia: boolean) {
   const [facilities, setFacilities] = useState<Facility[]>([]);
@@ -41,6 +20,9 @@ export function useDashboardDetails(includeMedia: boolean) {
   const [devices, setDevices] = useState<DeviceResponse[]>([]);
 
   const [media, setMedia] = useState<MediaApiItem[]>([]);
+  const [mediaError, setMediaError] = useState("");
+  const [devicesError, setDevicesError] = useState("");
+  const [deviceFacilityId, setDeviceFacilityId] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -54,6 +36,9 @@ export function useDashboardDetails(includeMedia: boolean) {
     setFacilities([]);
     setDevices([]);
     setMedia([]);
+    setMediaError("");
+    setDevicesError("");
+    setDeviceFacilityId(null);
 
     const loadData = async () => {
       try {
@@ -75,57 +60,61 @@ export function useDashboardDetails(includeMedia: boolean) {
           throw new Error("Không thể tải danh sách cơ sở.");
         }
 
-        const organizationFacilities = facilityResponse.data.filter(
-          (facility) => facility.organizationId === organizationId,
+        const scoped = scopeDashboardFacilities(
+          facilityResponse.data,
+          organizationId,
+          user.facilityId,
         );
+        const allowedIds = new Set(scoped.map(({ id }) => id));
 
-        const allowedIds = user.facilityId
-          ? descendantIds(organizationFacilities, user.facilityId)
-          : new Set(organizationFacilities.map((facility) => facility.id));
+        if (!isMounted) return;
 
-        const [deviceList, mediaList] = await Promise.all([
+        const [deviceResult, mediaResult] = await Promise.allSettled([
           deviceApi.getAll({
             organizationId,
             facilityId: user.facilityId || undefined,
           }),
-
-          includeMedia
-            ? mediaApi.getAll()
-            : Promise.resolve([] as MediaApiItem[]),
+          includeMedia ? mediaApi.getAll() : Promise.resolve([] as MediaApiItem[]),
         ]);
 
         if (!isMounted) return;
 
-        if (!Array.isArray(deviceList)) {
-          throw new Error("Dữ liệu danh sách thiết bị không hợp lệ.");
+        setFacilities(scoped);
+        setDeviceFacilityId(user.facilityId ?? null);
+
+        if (deviceResult.status === "fulfilled" && Array.isArray(deviceResult.value)) {
+          setDevices(
+            deviceResult.value.filter(
+              (device) =>
+                device.organizationId === organizationId &&
+                allowedIds.has(device.facilityId),
+            ),
+          );
+        } else {
+          const message = "Không thể tải số liệu thiết bị.";
+          if (!includeMedia) throw new Error(message);
+          setDevicesError(message);
         }
 
-        if (!Array.isArray(mediaList)) {
-          throw new Error("Dữ liệu danh sách Media không hợp lệ.");
+        if (includeMedia) {
+          if (mediaResult.status === "fulfilled" && Array.isArray(mediaResult.value)) {
+            setMedia(
+              mediaResult.value.filter(
+                (item) =>
+                  item.organizationId === organizationId &&
+                  (!user.facilityId ||
+                    (!!item.facilityId && allowedIds.has(item.facilityId))),
+              ),
+            );
+          } else {
+            const reason = mediaResult.status === "rejected" ? mediaResult.reason : null;
+            setMediaError(
+              isAxiosError(reason) && reason.response?.status === 403
+                ? "Tài khoản này không có quyền xem Media."
+                : "Không thể tải dữ liệu Media.",
+            );
+          }
         }
-
-        setFacilities(
-          organizationFacilities.filter((facility) =>
-            allowedIds.has(facility.id),
-          ),
-        );
-
-        setDevices(
-          deviceList.filter(
-            (device) =>
-              device.organizationId === organizationId &&
-              allowedIds.has(device.facilityId),
-          ),
-        );
-
-        setMedia(
-          mediaList.filter(
-            (item) =>
-              item.organizationId === organizationId &&
-              (!user.facilityId ||
-                (!!item.facilityId && allowedIds.has(item.facilityId))),
-          ),
-        );
       } catch (err) {
         if (!isMounted) return;
 
@@ -158,6 +147,9 @@ export function useDashboardDetails(includeMedia: boolean) {
     facilities,
     devices,
     media,
+    mediaError,
+    devicesError,
+    deviceFacilityId,
     loading,
     error,
     retry,

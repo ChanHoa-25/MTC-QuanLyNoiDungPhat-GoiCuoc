@@ -226,8 +226,12 @@ export function useFacilityCrud({
     try {
       const response = await facilityApi.delete(targetFacility.id);
 
-      if (!response.success) {
-        throw new Error(response.message || "Không thể xóa cơ sở");
+      if (response?.success !== true || response.data !== true) {
+        throw new Error(
+          response?.success === false && response.message
+            ? response.message
+            : "Máy chủ chưa xác nhận xóa cơ sở.",
+        );
       }
 
       closeFacilityModal();

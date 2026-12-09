@@ -1,3 +1,4 @@
+import dayjs from "dayjs";
 import type { ApiResponse } from "./api.types";
 
 export type BroadcastType = "priority" | "normal";
@@ -125,6 +126,7 @@ export interface BroadcastListResponseDto {
   broadcastName: string;
   description: string | null;
   broadcastType: string;
+  broadcastTypeDisplay?: string | null;
   priority: number;
   status: string;
   contentType: string;
@@ -371,6 +373,7 @@ export function mapStatusToUi(backendStatus?: string | null): {
       return { approvalStatus: "pending", broadcastStatus: "waiting" };
     case "Từ chối duyệt":
       return { approvalStatus: "rejected", broadcastStatus: "not-playing" };
+    case "Đã duyệt":
     case "Chưa phát":
       return { approvalStatus: "approved", broadcastStatus: "not-playing" };
     case "Sắp tới lịch":
@@ -384,7 +387,7 @@ export function mapStatusToUi(backendStatus?: string | null): {
     case "Đã kết thúc":
       return { approvalStatus: "approved", broadcastStatus: "finished" };
     case "Đã hủy":
-      return { approvalStatus: "rejected", broadcastStatus: "cancelled" };
+      return { approvalStatus: "approved", broadcastStatus: "cancelled" };
     default:
       return { approvalStatus: "pending", broadcastStatus: "waiting" };
   }
@@ -394,7 +397,7 @@ export function mapBroadcastTypeToUi(
   type?: string | null,
   priority?: number | null,
 ): BroadcastType {
-  if (type === "Khẩn cấp" || priority === 1) return "priority";
+  if (type === "Khẩn cấp" || type === "Ưu tiên" || priority === 1) return "priority";
   return "normal";
 }
 
@@ -489,8 +492,8 @@ export function mapDetailDtoToBroadcastItem(
     repeatType: firstSchedule
       ? mapRepeatTypeToUi(firstSchedule.repeatType)
       : "none",
-    startDate: firstSchedule?.startDate?.slice(0, 10) || "",
-    endDate: firstSchedule?.endDate ? firstSchedule.endDate.slice(0, 10) : "",
+    startDate: firstSchedule?.startDate ? dayjs(firstSchedule.startDate).format("YYYY-MM-DD") : "",
+    endDate: firstSchedule?.endDate ? dayjs(firstSchedule.endDate).format("YYYY-MM-DD") : "",
     startTime: firstSlot?.startTime ? firstSlot.startTime.slice(0, 5) : "",
     endTime: firstSlot?.endTime ? firstSlot.endTime.slice(0, 5) : "",
     facility: dto.facilityName || "",

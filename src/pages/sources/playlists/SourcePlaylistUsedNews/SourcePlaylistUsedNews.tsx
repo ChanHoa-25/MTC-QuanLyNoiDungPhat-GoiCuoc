@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Key } from "react";
 import type { TableColumnsType } from "antd";
-import { Form, message } from "antd";
+import { Form } from "antd";
 import dayjs from "dayjs";
-import { Info, ListX, Trash2 } from "lucide-react";
+import { Info } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 import AppFilter, {
   AppFilterField,
@@ -14,12 +14,11 @@ import AppDateRangePicker from "../../../../components/common/AppDateRangePicker
 import type { DateRangeValue } from "../../../../components/common/AppDateRangePicker";
 import AppStatusTag from "../../../../components/common/AppStatusTag";
 import AppTableActions from "../../../../components/common/AppTableActions";
-import AppConfirmModal from "../../../../components/common/AppConfirmModal";
+import { ROUTES } from "../../../../constants/route.constants";
 
 import PlaylistUsedNews from "../../../../components/playlists/PlaylistUsedNews/PlaylistUsedNews";
 
 import { useActionPanel } from "../../../../contexts/ActionPanelContext";
-import type { AppActionPanelItem } from "../../../../components/common/AppActionPanel";
 import { broadcastApi } from "../../../../api/broadcastApi";
 import {
   mapBroadcastTypeToUi,
@@ -114,10 +113,10 @@ const repeatVariants = {
 } as const;
 
 function SourcePlaylistUsedNews({ playlistId }: SourcePlaylistUsedNewsProps) {
+  const navigate = useNavigate();
   const { setActions } = useActionPanel();
 
   const [news, setNews] = useState<LinkedNews[]>([]);
-  const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
 
   const [newsType, setNewsType] = useState("all");
   const [approval, setApproval] = useState("all");
@@ -125,7 +124,6 @@ function SourcePlaylistUsedNews({ playlistId }: SourcePlaylistUsedNewsProps) {
   const [repeat, setRepeat] = useState("all");
   const [dateRange, setDateRange] = useState<DateRangeValue>([null, null]);
   const [keyword, setKeyword] = useState("");
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const fetchUsedNews = useCallback(async () => {
     if (!playlistId) return;
@@ -193,7 +191,6 @@ function SourcePlaylistUsedNews({ playlistId }: SourcePlaylistUsedNewsProps) {
             broadcastTime: broadcastTime || "-",
             facilityName: b.facilityName || "-",
             createdBy: "-",
-            canDelete: b.canDelete,
           };
         });
       setNews(mapped);
@@ -205,14 +202,12 @@ function SourcePlaylistUsedNews({ playlistId }: SourcePlaylistUsedNewsProps) {
 
   useEffect(() => {
     fetchUsedNews();
-    setSelectedRowKeys([]);
     setNewsType("all");
     setApproval("all");
     setBroadcast("all");
     setRepeat("all");
     setDateRange([null, null]);
     setKeyword("");
-    setDeleteModalOpen(false);
   }, [fetchUsedNews]);
 
   const filteredNews = useMemo(() => {
@@ -273,68 +268,8 @@ function SourcePlaylistUsedNews({ playlistId }: SourcePlaylistUsedNewsProps) {
     });
   }, [news, newsType, approval, broadcast, repeat, dateRange, keyword]);
 
-  const handleDelete = useCallback(() => {
-    if (selectedRowKeys.length === 0) {
-      message.warning("Vui lòng chọn bản tin cần xóa");
-      return;
-    }
-
-    const selectedIds = new Set(selectedRowKeys.map(String));
-    if (news.some((item) => selectedIds.has(item.id) && item.canDelete !== true)) {
-      message.warning("Một số bản tin đã chọn hiện không được phép xóa.");
-      return;
-    }
-
-    setDeleteModalOpen(true);
-  }, [selectedRowKeys, news]);
-
-  const handleConfirmDelete = async () => {
-    const selectedIds = selectedRowKeys.map(String);
-    try {
-      const deletableIds = selectedIds.filter((id) =>
-        news.some((item) => item.id === id && item.canDelete === true),
-      );
-      if (deletableIds.length !== selectedIds.length) {
-        throw new Error("Quyền xóa bản tin đã thay đổi. Vui lòng tải lại.");
-      }
-      await Promise.all(deletableIds.map((id) => broadcastApi.delete(id)));
-      message.success(`Đã xóa ${selectedIds.length} bản tin thành công`);
-      fetchUsedNews();
-    } catch (err: any) {
-      console.error("Lỗi xóa bản tin:", err);
-      message.error(`Không thể xóa bản tin: ${err?.message || "Lỗi máy chủ"}`);
-    }
-    setSelectedRowKeys([]);
-    setDeleteModalOpen(false);
-  };
-
-  const handleClearSelection = useCallback(() => {
-    setSelectedRowKeys([]);
-  }, []);
-
   useEffect(() => {
-    const actions: AppActionPanelItem[] = [
-      {
-        key: "delete-used-news",
-        icon: <Trash2 />,
-        tooltip: "Xóa bản tin đã chọn",
-        danger: true,
-        disabled: selectedRowKeys.length === 0,
-        onClick: handleDelete,
-      },
-      {
-        key: "clear-used-news-selection",
-        icon: <ListX />,
-        tooltip: "Bỏ chọn bản tin",
-        disabled: selectedRowKeys.length === 0,
-        onClick: handleClearSelection,
-      },
-    ];
-
-    setActions(actions);
-  }, [setActions, selectedRowKeys.length, handleDelete, handleClearSelection]);
-
-  useEffect(() => {
+    setActions([]);
     return () => setActions([]);
   }, [setActions]);
 
@@ -437,7 +372,7 @@ function SourcePlaylistUsedNews({ playlistId }: SourcePlaylistUsedNewsProps) {
               key: "detail",
               icon: <Info />,
               tooltip: "Xem chi tiết bản tin",
-              onClick: () => message.info(`Chi tiết: ${record.code}`),
+              onClick: () => navigate(`${ROUTES.BROADCASTS}/${encodeURIComponent(record.id)}`),
             },
           ]}
         />
@@ -516,27 +451,15 @@ function SourcePlaylistUsedNews({ playlistId }: SourcePlaylistUsedNewsProps) {
   );
 
   return (
-    <>
-      <PlaylistUsedNews<LinkedNews>
-        tableKey={playlistId}
-        data={filteredNews}
-        columns={columns}
-        selectedRowKeys={selectedRowKeys}
-        onSelectionChange={setSelectedRowKeys}
-        filters={filters}
-      />
-
-      <AppConfirmModal
-        open={deleteModalOpen}
-        type="delete"
-        title="Xóa bản tin đã chọn?"
-        description={`Bạn có chắc chắn muốn xóa ${selectedRowKeys.length} bản tin đã chọn khỏi danh sách hiển thị?`}
-        confirmText="Xóa"
-        cancelText="Hủy"
-        onConfirm={handleConfirmDelete}
-        onCancel={() => setDeleteModalOpen(false)}
-      />
-    </>
+    <PlaylistUsedNews<LinkedNews>
+      tableKey={playlistId}
+      data={filteredNews}
+      columns={columns}
+      selectedRowKeys={[]}
+      onSelectionChange={() => {}}
+      selectable={false}
+      filters={filters}
+    />
   );
 }
 

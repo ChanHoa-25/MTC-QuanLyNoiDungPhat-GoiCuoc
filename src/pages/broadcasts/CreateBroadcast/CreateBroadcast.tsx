@@ -246,7 +246,7 @@ function CreateBroadcast() {
   const selectedRepeatDays = repeat === "weekly" ? selectedWeekdays : selectedMonthDays;
 
   const matchesRepeatDay = (date: Dayjs): boolean =>
-    repeat === "daily" ||
+    repeat === "none" || repeat === "daily" ||
     selectedRepeatDays.includes(repeat === "weekly" ? date.day() : date.date());
 
   const getScheduleErrors = (): BroadcastScheduleErrors => {
@@ -264,9 +264,11 @@ function CreateBroadcast() {
       errors.dates = "Ngày bắt đầu không được trước ngày hiện tại.";
     } else if (endDate.isBefore(startDate, "day")) {
       errors.dates = "Ngày kết thúc phải từ ngày bắt đầu trở đi.";
+    } else if (repeat === "none" && !startDate.isSame(endDate, "day")) {
+      errors.dates = "Lịch không lặp phải có ngày bắt đầu và ngày kết thúc trùng nhau.";
     }
 
-    if (repeat !== "daily") {
+    if (repeat === "weekly" || repeat === "monthly") {
       const isWeekly = repeat === "weekly";
 
       if (selectedRepeatDays.length === 0) {
@@ -416,6 +418,7 @@ function CreateBroadcast() {
     const endIso = endDate.endOf("day").format(dateFormat);
 
     const repeatType = {
+      none: "Không lặp",
       daily: "Hàng ngày",
       weekly: "Theo tuần",
       monthly: "Theo tháng",

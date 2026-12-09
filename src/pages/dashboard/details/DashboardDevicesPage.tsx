@@ -112,6 +112,14 @@ function DashboardDevicesPage() {
     ? descendantIds(data.facilities, facilityId)
     : null;
 
+  const scopedFacilityId = data.deviceFacilityId;
+  const selectedFacilityOutsideDeviceScope = Boolean(
+    allowedIds && scopedFacilityId && !allowedIds.has(scopedFacilityId),
+  );
+  const scopedFacilityName =
+    data.facilities.find(({ id }) => id === scopedFacilityId)?.facilityName ||
+    "cơ sở được gán";
+
   const facilityDevices = data.devices.filter(
     (device) => !allowedIds || allowedIds.has(device.facilityId),
   );
@@ -238,61 +246,77 @@ function DashboardDevicesPage() {
         />
       </div>
 
-      {/* Biểu đồ thống kê */}
-
-      <div className="dashboard-detail-grid">
-        <StatusPie
-          title="Tỷ lệ hoạt động của thiết bị"
-          data={connectionChartData}
+      {scopedFacilityId && (
+        <Alert
+          type="info"
+          showIcon
+          message={
+            selectedFacilityOutsideDeviceScope
+              ? `Chưa có số liệu thiết bị cho cơ sở đang chọn. Hệ thống chỉ cung cấp số liệu của ${scopedFacilityName} cho tài khoản này.`
+              : `Số liệu thiết bị chỉ tính tại ${scopedFacilityName}, không gồm cơ sở con.`
+          }
         />
+      )}
 
-        <StatusPie
-          title="Tỷ lệ phát bản tin của thiết bị"
-          data={playingChartData}
-        />
-      </div>
+      {!selectedFacilityOutsideDeviceScope && (
+        <>
+          {/* Biểu đồ thống kê */}
 
-      <Alert
-        type="info"
-        showIcon
-        message="Chưa có nguồn dữ liệu thống kê kết nối và phát bản tin theo thời gian được xác nhận."
-      />
+          <div className="dashboard-detail-grid">
+            <StatusPie
+              title="Tỷ lệ hoạt động của thiết bị"
+              data={connectionChartData}
+            />
 
-      {/* Danh sách thiết bị theo trạng thái */}
+            <StatusPie
+              title="Tỷ lệ phát bản tin của thiết bị"
+              data={playingChartData}
+            />
+          </div>
 
-      <div className="dashboard-detail-grid">
-        <div>
-          {CONNECTION_GROUPS.filter(
-            (group) =>
-              group.key !== "unknown" ||
-              devices.some(
-                (device) => getConnectionStatus(device) === "unknown",
-              ),
-          ).map((group) =>
-            renderDeviceTable(
-              `Danh sách thiết bị ${group.name.toLowerCase()}`,
-              devices.filter(
-                (device) => getConnectionStatus(device) === group.key,
-              ),
-            ),
-          )}
-        </div>
+          <Alert
+            type="info"
+            showIcon
+            message="Biểu đồ phản ánh trạng thái kết nối và phát hiện tại, không phải lịch sử phát."
+          />
 
-        <div>
-          {PLAYING_GROUPS.filter(
-            (group) =>
-              group.key !== "unknown" ||
-              devices.some((device) => getPlayingStatus(device) === "unknown"),
-          ).map((group) =>
-            renderDeviceTable(
-              `Danh sách thiết bị ${group.name.toLowerCase()}`,
-              devices.filter(
-                (device) => getPlayingStatus(device) === group.key,
-              ),
-            ),
-          )}
-        </div>
-      </div>
+          {/* Danh sách thiết bị theo trạng thái */}
+
+          <div className="dashboard-detail-grid">
+            <div>
+              {CONNECTION_GROUPS.filter(
+                (group) =>
+                  group.key !== "unknown" ||
+                  devices.some(
+                    (device) => getConnectionStatus(device) === "unknown",
+                  ),
+              ).map((group) =>
+                renderDeviceTable(
+                  `Danh sách thiết bị ${group.name.toLowerCase()}`,
+                  devices.filter(
+                    (device) => getConnectionStatus(device) === group.key,
+                  ),
+                ),
+              )}
+            </div>
+
+            <div>
+              {PLAYING_GROUPS.filter(
+                (group) =>
+                  group.key !== "unknown" ||
+                  devices.some((device) => getPlayingStatus(device) === "unknown"),
+              ).map((group) =>
+                renderDeviceTable(
+                  `Danh sách thiết bị ${group.name.toLowerCase()}`,
+                  devices.filter(
+                    (device) => getPlayingStatus(device) === group.key,
+                  ),
+                ),
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </DetailLayout>
   );
 }
