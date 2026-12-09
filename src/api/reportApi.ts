@@ -2,6 +2,7 @@ import type { Facility } from "../types/facility.types";
 import { facilityApi } from "./facilityApi";
 import { mediaApi } from "./mediaApi";
 import { mediaCategoryApi } from "./mediaCategoryApi";
+import type { ApiResponse } from "../types/api.types";
 import axiosInstance from "./axiosInstance";
 import { isAxiosError } from "axios";
 
@@ -147,11 +148,13 @@ export const reportApi = {
     reportCode: string,
     params?: SystemReportParams,
   ): Promise<T> => {
-    const response = await axiosInstance.get<T>(
+    const { data: response } = await axiosInstance.get<ApiResponse<T>>(
       `/reports/system/${encodeURIComponent(reportCode)}`,
       { params },
     );
-
+    if (!response?.success || response.data == null) {
+      throw new Error(response?.message || "Không thể tải báo cáo hệ thống.");
+    }
     return response.data;
   },
 
