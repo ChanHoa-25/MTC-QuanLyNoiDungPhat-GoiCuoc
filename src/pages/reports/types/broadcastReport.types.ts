@@ -1,5 +1,6 @@
 export interface BroadcastScheduleStatistics {
   schedulesByFacility: { facilityId: string; count: number }[];
+  status: { status: string; count: number }[];
 }
 
 export interface BroadcastReportItem {
