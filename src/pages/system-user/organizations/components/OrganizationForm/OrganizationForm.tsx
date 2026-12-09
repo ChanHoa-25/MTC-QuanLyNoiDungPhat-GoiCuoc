@@ -70,7 +70,7 @@ const initialForm: OrganizationFormData = {
   password: "",
   email: "",
   timezone: "SE Asia Standard Time",
-  packageType: "other",
+  packageType: "available",
   capacity: "",
   duration: "",
   effectiveDate: "",
@@ -561,6 +561,7 @@ const OrganizationForm: React.FC<Props> = ({
               {renderError("phone")}
             </div>
 
+            {/* Tạm ẩn Ngày sinh vì API tạo/sửa tổ chức chưa hỗ trợ lưu.
             <div className="org-form-field">
               <label className="org-form-label">Ngày sinh</label>
 
@@ -571,6 +572,7 @@ const OrganizationForm: React.FC<Props> = ({
                 onChange={(date) => updateField("birthday", formatDate(date))}
               />
             </div>
+            */}
           </div>
 
           <div className="org-form-grid-2">
@@ -677,16 +679,6 @@ const OrganizationForm: React.FC<Props> = ({
                 <span>Gói có sẵn</span>
               </label>
 
-              <label className="org-form-radio-label">
-                <input
-                  type="radio"
-                  name="organization-package"
-                  className="org-form-radio"
-                  checked={form.packageType === "other"}
-                  onChange={() => handleChangePackageType("other")}
-                />
-                <span>Gói khác</span>
-              </label>
             </div>
             {form.packageType === "available" ? (
               <div className="org-form-field">

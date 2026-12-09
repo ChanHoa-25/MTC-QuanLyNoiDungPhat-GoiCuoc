@@ -10,7 +10,7 @@ import {
   X,
   AlertTriangle,
 } from "lucide-react";
-import { message, Spin } from "antd";
+import { Alert, Button, message, Spin } from "antd";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 
@@ -34,6 +34,8 @@ import type {
 } from "./types/organization.types";
 
 import { organizationApi } from "../../../api/organizationApi";
+import { invoiceApi, getInvoiceError } from "../../../api/invoiceApi";
+import OrganizationInvoiceModal from "./components/OrganizationInvoiceModal";
 import { facilityApi } from "../../../api/facilityApi";
 import { userApi } from "../../../api/userApi";
 import { rolesApi } from "../../../api/rolesApi";
@@ -59,6 +61,7 @@ const OrganizationsPage: React.FC = () => {
   const { setActions } = useActionPanel();
 
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState("");
   const [organizations, setOrganizations] = useState<OrganizationItem[]>([]);
   const [totalDistricts, setTotalDistricts] = useState<number>(0);
 
@@ -87,6 +90,9 @@ const OrganizationsPage: React.FC = () => {
   const [confirmType, setConfirmType] = useState<ConfirmModalType>(null);
   const [targetOrg, setTargetOrg] = useState<OrganizationItem | null>(null);
   const [loadingRenewal, setLoadingRenewal] = useState(false);
+  const [creatingRenewalInvoice, setCreatingRenewalInvoice] = useState(false);
+  const [invoiceTarget, setInvoiceTarget] = useState<{ id: string; organizationId: string; allowConfirm: boolean } | null>(null);
+  const [invoiceReloadKey, setInvoiceReloadKey] = useState(0);
 
   const [renewalInfo, setRenewalInfo] = useState<{
     subscription: SubscriptionItem;
@@ -154,7 +160,7 @@ const OrganizationsPage: React.FC = () => {
   };
 
   const handleOpenRenewModal = async (org: OrganizationItem) => {
-    if (loadingRenewal) return;
+    if (loadingRenewal || creatingRenewalInvoice) return;
 
     if (org.status === "darkRed") {
       message.warning("Tổ chức đã bị hủy bỏ");
@@ -193,12 +199,17 @@ const OrganizationsPage: React.FC = () => {
         (item) => item.id === subscription.packageId,
       );
 
-      if (subscription.packageId && !currentPackage) {
+      if (!subscription.packageId) {
+        message.warning("Chỉ hỗ trợ tạo hóa đơn gia hạn cho gói có sẵn.");
+        return;
+      }
+
+      if (!currentPackage) {
         message.error("Không tìm thấy thông tin gói cước");
         return;
       }
 
-      if (currentPackage && !currentPackage.isActive) {
+      if (!currentPackage.isActive) {
         setTargetOrg(org);
         setConfirmType("PACKAGE_INACTIVE");
         return;
@@ -234,13 +245,15 @@ const OrganizationsPage: React.FC = () => {
         return;
       }
 
-      const startDate = dayjs(subscription.endDate);
+      const currentEndDate = dayjs(subscription.endDate);
 
-      if (!startDate.isValid()) {
+      if (!currentEndDate.isValid()) {
         message.error("Không xác định được ngày hết hạn");
         return;
       }
 
+      const now = dayjs();
+      const startDate = currentEndDate.isAfter(now) ? currentEndDate : now;
       const endDate = startDate.add(durationMonths, "month");
 
       setRenewalInfo({
@@ -285,6 +298,7 @@ const OrganizationsPage: React.FC = () => {
   // Tải danh sách tổ chức & thuê bao & cơ sở từ Backend API
   const fetchOrganizations = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const [orgsRes, subsRes, pkgsRes] = await Promise.allSettled([
         organizationApi.getAll(),
@@ -292,12 +306,13 @@ const OrganizationsPage: React.FC = () => {
         subscriptionApi.getPackages(),
       ]);
 
-      const rawOrgs =
-        orgsRes.status === "fulfilled" && orgsRes.value?.data
-          ? Array.isArray(orgsRes.value.data)
-            ? orgsRes.value.data
-            : []
-          : [];
+      if (orgsRes.status === "rejected") {
+        throw orgsRes.reason;
+      }
+      if (!orgsRes.value?.success || !Array.isArray(orgsRes.value.data)) {
+        throw new Error(orgsRes.value?.message || "Không thể tải danh sách tổ chức.");
+      }
+      const rawOrgs = orgsRes.value.data;
 
       const subs = subsRes.status === "fulfilled" ? subsRes.value : [];
       const pkgs = pkgsRes.status === "fulfilled" ? pkgsRes.value : [];
@@ -358,20 +373,20 @@ const OrganizationsPage: React.FC = () => {
           "active",
         ]);
 
-        const orgSub =
-          orgSubs.find((sub) => {
-            const status = (sub.status ?? "").trim().toLowerCase();
-            const startDate = dayjs(sub.startDate);
-            const endDate = dayjs(sub.endDate);
+        const activeOrgSub = orgSubs.find((sub) => {
+          const status = (sub.status ?? "").trim().toLowerCase();
+          const startDate = dayjs(sub.startDate);
+          const endDate = dayjs(sub.endDate);
 
-            return (
-              activeStatuses.has(status) &&
-              startDate.isValid() &&
-              endDate.isValid() &&
-              !startDate.isAfter(now) &&
-              endDate.isAfter(now)
-            );
-          }) ?? orgSubs[0];
+          return (
+            activeStatuses.has(status) &&
+            startDate.isValid() &&
+            endDate.isValid() &&
+            !startDate.isAfter(now) &&
+            endDate.isAfter(now)
+          );
+        });
+        const orgSub = activeOrgSub ?? orgSubs[0];
 
         let pkgName = "—";
         if (orgSub?.customPackageName) {
@@ -433,7 +448,7 @@ const OrganizationsPage: React.FC = () => {
         return {
           id: org.id,
           subscriptionId: orgSub?.id,
-          autoRenew: orgSub?.autoRenew,
+          autoRenew: statusKey === "darkRed" ? undefined : activeOrgSub?.autoRenew,
           stt: index + 1,
           code: org.organizationCode || "—",
           name: org.organizationName,
@@ -458,7 +473,10 @@ const OrganizationsPage: React.FC = () => {
       setOrganizations(mappedList);
     } catch (err) {
       console.error("Lỗi khi tải danh sách tổ chức:", err);
-      message.error("Không thể tải danh sách tổ chức từ máy chủ.");
+      setOrganizations([]);
+      setTotalDistricts(0);
+      setSelectedRowKeys([]);
+      setLoadError("Không thể tải danh sách tổ chức từ máy chủ.");
     } finally {
       setLoading(false);
     }
@@ -470,22 +488,18 @@ const OrganizationsPage: React.FC = () => {
 
   // Đồng bộ tổ chức được chọn từ URL hoặc state
   useEffect(() => {
-    if (targetId) {
-      const found = organizations.find(
-        (item) => item.id === targetId || item.code === targetId,
-      );
+    if (loading) return;
 
-      if (found) {
-        setSelectedOrg(found);
-      } else if (organizations.length > 0) {
-        setSelectedOrg(organizations[0]);
-      }
-    } else if (isEditAction && organizations.length > 0 && !selectedOrg) {
-      setSelectedOrg(organizations[0]);
-    } else if (!isEditAction && !targetId && selectedOrg) {
+    if (loadError || !targetId) {
       setSelectedOrg(null);
+      return;
     }
-  }, [targetId, isEditAction, organizations, selectedOrg]);
+
+    const found = organizations.find(
+      (item) => item.id === targetId || item.code === targetId,
+    );
+    setSelectedOrg(found ?? null);
+  }, [loading, loadError, targetId, organizations]);
 
   // Thiết lập Action Panel bên phải
   useEffect(() => {
@@ -692,6 +706,11 @@ const OrganizationsPage: React.FC = () => {
   ): Promise<boolean> => {
     if (savingOrganization || creationBlocked) return false;
 
+    if (payload.packageType !== "available") {
+      message.warning("Hiện chỉ hỗ trợ tạo tổ chức với gói cước có sẵn.");
+      return false;
+    }
+
     const code = String(payload.code ?? "").trim();
     const name = String(payload.name ?? "").trim();
     const username = String(payload.username ?? "").trim();
@@ -819,7 +838,7 @@ const OrganizationsPage: React.FC = () => {
         startDate: startDate.toISOString(),
         // endDate: endDate.format("YYYY-MM-DDTHH:mm:ssZ"),
         endDate: endDate.toISOString(),
-        status: startDate.isAfter(dayjs()) ? "Chưa diễn ra" : "Còn hạn",
+        status: startDate.isAfter(dayjs()) ? "Chưa diễn ra" : "Đang hoạt động",
         autoRenew: Boolean(payload.autoRenew),
         actualPrice: price,
       };
@@ -1291,7 +1310,90 @@ const OrganizationsPage: React.FC = () => {
 
   const handleConfirmAction = async () => {
     if (confirmType === "RENEW_PACKAGE") {
-      message.warning("Chưa tích hợp API xác nhận gia hạn");
+      if (creatingRenewalInvoice || !targetOrg || !renewalInfo) return;
+      const organizationId = targetOrg.id;
+      const packageId = renewalInfo.subscription.packageId;
+      if (!packageId) return;
+      setCreatingRenewalInvoice(true);
+
+      try {
+        const [currentOrg, subscriptions, existingInvoices] = await Promise.all([
+          organizationApi.getById(organizationId),
+          subscriptionApi.getSubscriptionsStrict(),
+          invoiceApi.getAll({ organizationId }),
+        ]);
+        if (!currentOrg.success || currentOrg.data?.id !== organizationId || !currentOrg.data.status ||
+            /hủy|cancel/i.test(currentOrg.data.status)) {
+          throw new Error("Tổ chức không còn đủ điều kiện gia hạn.");
+        }
+
+        const openInvoice = existingInvoices.find((invoice) =>
+          invoice.organizationId === organizationId &&
+          (invoice.status === "Chờ thanh toán" || invoice.status === "Đang xử lý"));
+        if (openInvoice) {
+          setConfirmType(null);
+          setTargetOrg(null);
+          setRenewalInfo(null);
+          setInvoiceTarget({ id: openInvoice.id, organizationId, allowConfirm: true });
+          message.info("Tổ chức đã có hóa đơn chưa hoàn tất. Không tạo thêm hóa đơn.");
+          return;
+        }
+
+        const sameId = (a?: string | null, b?: string | null) =>
+          Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+        const orgSubscriptions = subscriptions.filter((item) => sameId(item.organizationId, organizationId));
+        const current = orgSubscriptions
+          .filter((item) => item.status === "Đang hoạt động" || item.status === "Hết hạn")
+          .sort((a, b) =>
+            Number(b.status === "Đang hoạt động") - Number(a.status === "Đang hoạt động") ||
+            Date.parse(b.endDate) - Date.parse(a.endDate))[0];
+        if (!current) {
+          const selected = orgSubscriptions.find((item) => sameId(item.id, renewalInfo.subscription.id));
+          throw new Error(selected
+            ? `Thuê bao đang có trạng thái “${selected.status}”. API gia hạn chỉ hỗ trợ “Đang hoạt động” hoặc “Hết hạn”.`
+            : "Không tìm thấy thuê bao của tổ chức trong danh sách mới nhất.");
+        }
+        if (!sameId(current.id, renewalInfo.subscription.id)) {
+          throw new Error("Thuê bao hiện hành khác với thuê bao trong hộp thoại. Hãy tải lại danh sách tổ chức.");
+        }
+        if (!sameId(current.packageId, packageId)) {
+          throw new Error("Gói cước của thuê bao đã thay đổi. Hãy mở lại hộp thoại gia hạn.");
+        }
+        const currentEnd = Date.parse(current.endDate);
+        const displayedEnd = Date.parse(renewalInfo.subscription.endDate);
+        if (!Number.isFinite(currentEnd) || !Number.isFinite(displayedEnd)) {
+          throw new Error("API trả ngày hết hạn không hợp lệ. Chưa tạo hóa đơn.");
+        }
+        if (currentEnd !== displayedEnd) {
+          throw new Error("Ngày hết hạn của thuê bao đã thay đổi. Hãy mở lại hộp thoại gia hạn.");
+        }
+
+        const invoice = await invoiceApi.checkout({
+          organizationId,
+          packageId,
+          transactionType: "Gia hạn",
+          paymentMethod: "Chuyển khoản ngân hàng",
+        });
+        setConfirmType(null);
+        setTargetOrg(null);
+        setRenewalInfo(null);
+        setInvoiceReloadKey((value) => value + 1);
+        if (invoice.organizationId !== organizationId || !invoice.id) {
+          message.warning("Chưa xác nhận được hóa đơn vừa tạo. Hãy kiểm tra Lịch sử giao dịch trước khi thử lại.");
+          return;
+        }
+        const matchesRenewal = invoice.transactionType === "Gia hạn" && invoice.subscriptionId === current.id;
+        setInvoiceTarget({ id: invoice.id, organizationId, allowConfirm: matchesRenewal });
+        if (matchesRenewal) {
+          message.success("Đã tạo hóa đơn gia hạn. Gói cước chưa được gia hạn cho đến khi thanh toán được xác nhận.");
+        } else {
+          message.warning("Hóa đơn trả về khác yêu cầu gia hạn. Vui lòng kiểm tra trước khi thanh toán.");
+        }
+      } catch (cause) {
+        message.error(getInvoiceError(cause, "Chưa xác nhận được hóa đơn. Hãy kiểm tra lịch sử trước khi thử lại."));
+      } finally {
+        setCreatingRenewalInvoice(false);
+      }
       return;
     }
 
@@ -1339,7 +1441,7 @@ const OrganizationsPage: React.FC = () => {
           try {
             const res = await organizationApi.delete(org.id);
 
-            if (res?.success) {
+            if (res?.success && res.data === true) {
               deletedIds.push(org.id);
             } else {
               failedOrganizations.push(
@@ -1440,16 +1542,11 @@ const OrganizationsPage: React.FC = () => {
           throw new Error(res?.message || "Không thể hủy bỏ tổ chức");
         }
 
-        const verifiedResult = await organizationApi.getById(targetOrg.id);
-
-        if (
-          !verifiedResult.success ||
-          verifiedResult.data?.status !== "Hủy bỏ"
-        ) {
-          throw new Error("Chưa xác nhận được trạng thái hủy bỏ tổ chức");
+        if (res.data?.id === targetOrg.id && res.data.status === "Hủy bỏ") {
+          message.success("Đã cập nhật trạng thái hủy bỏ tổ chức");
+        } else {
+          message.warning("Chưa xác nhận được trạng thái. Hãy kiểm tra lại danh sách.");
         }
-
-        message.success("Đã cập nhật trạng thái hủy bỏ tổ chức");
 
         setConfirmType(null);
         setTargetOrg(null);
@@ -1607,7 +1704,9 @@ const OrganizationsPage: React.FC = () => {
         return {
           title: "Xác nhận xóa tổ chức",
           description:
-            "Tổ chức này sẽ bị xóa khỏi hệ thống và không thể khôi phục.",
+            deleteTargetOrgs.length > 1
+              ? "Các tổ chức đã chọn sẽ bị xóa và không thể khôi phục."
+              : "Tổ chức này sẽ bị xóa và không thể khôi phục.",
           type: "delete" as const,
           icon: <Trash2 size={42} />,
           confirmText: "Tiếp tục",
@@ -1640,18 +1739,19 @@ const OrganizationsPage: React.FC = () => {
                   ? `${renewalInfo.durationMonths / 12} năm`
                   : `${renewalInfo.durationMonths} tháng`}
               </strong>{" "}
-              sẽ được tiếp tục gia hạn từ{" "}
+              dự kiến được gia hạn từ{" "}
               <strong>{renewalInfo.startDate.format("DD/MM/YYYY")}</strong> đến{" "}
               <strong>{renewalInfo.endDate.format("DD/MM/YYYY")}</strong> với
               giá tiền là{" "}
               <strong>{renewalInfo.price.toLocaleString("vi-VN")} VND</strong>.
+              <p>Tạo hóa đơn trước. Chỉ gia hạn sau khi xác nhận đã nhận tiền.</p>
             </>
           ) : (
             "Không xác định được thông tin gia hạn."
           ),
           type: "restart" as const,
           icon: <FilePlus size={42} />,
-          confirmText: "Tiếp tục",
+          confirmText: "Tạo hóa đơn",
         };
 
       case "PACKAGE_INACTIVE":
@@ -1700,15 +1800,24 @@ const OrganizationsPage: React.FC = () => {
     <div className="org-page-wrapper">
       {!selectedOrg ? (
         <div className="org-list-container">
+          {!loading && !loadError && isEditAction && (
+            <Alert
+              type="warning"
+              showIcon
+              message="Không tìm thấy tổ chức theo đường dẫn này."
+              action={<Button size="small" onClick={handleBackFromDetail}>Về danh sách</Button>}
+              style={{ marginBottom: 16 }}
+            />
+          )}
           {/* 2 Thẻ thống kê tổng quan */}
           <div className="org-summary-cards">
             <div className="org-stat-card org-stat-card--pink">
-              <div className="org-stat-card__value">{organizations.length}</div>
+              <div className="org-stat-card__value">{loadError ? "--" : organizations.length}</div>
               <div className="org-stat-card__label">Tổng số tổ chức</div>
             </div>
 
             <div className="org-stat-card org-stat-card--blue">
-              <div className="org-stat-card__value">{totalDistricts}</div>
+              <div className="org-stat-card__value">{loadError ? "--" : totalDistricts}</div>
               <div className="org-stat-card__label">Tổng số địa bàn</div>
             </div>
           </div>
@@ -1780,6 +1889,13 @@ const OrganizationsPage: React.FC = () => {
                 <div style={{ textAlign: "center", padding: "40px" }}>
                   <Spin tip="Đang tải dữ liệu tổ chức..." />
                 </div>
+              ) : loadError ? (
+                <Alert
+                  type="error"
+                  showIcon
+                  message={loadError}
+                  action={<Button size="small" onClick={() => void fetchOrganizations()}>Thử lại</Button>}
+                />
               ) : (
                 <AppTable
                   className="org-table"
@@ -1793,7 +1909,7 @@ const OrganizationsPage: React.FC = () => {
                     onChange: (keys) => setSelectedRowKeys([...keys]),
                   }}
                   pagination={{
-                    pageSize: 7,
+                    pageSize: 10,
                     showSizeChanger: true,
                     pageSizeOptions: ["7", "10", "20", "50"],
                   }}
@@ -1804,7 +1920,14 @@ const OrganizationsPage: React.FC = () => {
         </div>
       ) : (
         <OrganizationDetailPage
+          key={selectedOrg.id}
           org={selectedOrg}
+          invoiceReloadKey={invoiceReloadKey}
+          onOpenInvoice={(invoice) => setInvoiceTarget({
+            id: invoice.id,
+            organizationId: selectedOrg.id,
+            allowConfirm: selectedOrg.status !== "darkRed",
+          })}
           onBack={handleBackFromDetail}
           onEdit={() => {
             void handleOpenEditOrganization(selectedOrg);
@@ -1878,6 +2001,19 @@ const OrganizationsPage: React.FC = () => {
       />
 
       {/* Modal xác nhận thao tác */}
+      {invoiceTarget && (
+        <OrganizationInvoiceModal
+          key={invoiceTarget.id}
+          invoiceId={invoiceTarget.id}
+          organizationId={invoiceTarget.organizationId}
+          allowConfirm={invoiceTarget.allowConfirm}
+          onClose={() => setInvoiceTarget(null)}
+          onUpdated={async () => {
+            setInvoiceReloadKey((value) => value + 1);
+            await fetchOrganizations();
+          }}
+        />
+      )}
       {confirmType && (
         <AppConfirmModal
           open={confirmType !== null}
@@ -1887,10 +2023,10 @@ const OrganizationsPage: React.FC = () => {
           description={confirmCfg.description}
           confirmText={confirmCfg.confirmText}
           cancelText="Hủy"
-          confirmLoading={cancellingOrg || deletingOrg}
+          confirmLoading={cancellingOrg || deletingOrg || creatingRenewalInvoice}
           onConfirm={handleConfirmAction}
           onCancel={() => {
-            if (cancellingOrg || deletingOrg) return;
+            if (cancellingOrg || deletingOrg || creatingRenewalInvoice) return;
 
             setConfirmType(null);
             setTargetOrg(null);
