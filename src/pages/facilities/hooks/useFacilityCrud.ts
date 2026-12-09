@@ -15,6 +15,7 @@ type FacilityModalType = "create" | "edit" | "delete" | null;
 
 interface UseFacilityCrudProps {
   facilities: Facility[];
+  organizationId: string | null;
   activeModal: FacilityModalType;
   setActiveModal: (value: FacilityModalType) => void;
 
@@ -87,6 +88,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 export function useFacilityCrud({
   facilities,
+  organizationId,
   activeModal,
   setActiveModal,
   targetFacility,
@@ -141,9 +143,10 @@ export function useFacilityCrud({
   const handleSubmitFacility = useCallback(
     async (values: FacilityFormValues) => {
       if (
-        !targetFacility ||
         submittingRef.current ||
-        (activeModal !== "create" && activeModal !== "edit")
+        (activeModal !== "create" && activeModal !== "edit") ||
+        (activeModal === "edit" && !targetFacility) ||
+        (activeModal === "create" && !targetFacility && !organizationId)
       ) {
         return;
       }
@@ -153,11 +156,18 @@ export function useFacilityCrud({
 
       try {
         if (activeModal === "create") {
+          const targetOrganizationId =
+            targetFacility?.organizationId ?? organizationId;
+
+          if (!targetOrganizationId) {
+            throw new Error("Không xác định được tổ chức của cơ sở.");
+          }
+
           const response = await facilityApi.create({
-            organizationId: targetFacility.organizationId,
+            organizationId: targetOrganizationId,
             facilityCode: values.facilityCode.trim(),
             facilityName: values.facilityName.trim(),
-            parentId: targetFacility.id,
+            parentId: targetFacility?.id ?? null,
           });
 
           if (!response.success) {
@@ -169,6 +179,10 @@ export function useFacilityCrud({
 
           await reloadAfterSuccess();
         } else {
+          if (!targetFacility) {
+            throw new Error("Không tìm thấy thông tin cơ sở cần cập nhật.");
+          }
+
           const response = await facilityApi.update(targetFacility.id, {
             facilityName: values.facilityName.trim(),
             isActive: values.isActive,
@@ -194,6 +208,7 @@ export function useFacilityCrud({
     },
     [
       targetFacility,
+      organizationId,
       activeModal,
       closeFacilityModal,
       onSuccess,

@@ -65,8 +65,8 @@ export const organizationApi = {
     return response.data;
   },
 
-  delete: async (id: string): Promise<ApiResponse<void>> => {
-    const response = await axiosInstance.delete<ApiResponse<void>>(
+  delete: async (id: string): Promise<ApiResponse<boolean>> => {
+    const response = await axiosInstance.delete<ApiResponse<boolean>>(
       `/Organizations/${id}`,
     );
 

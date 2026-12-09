@@ -96,6 +96,13 @@ export interface PackageChangeItem {
   status: string;
 }
 export const subscriptionApi = {
+  getSubscriptionsStrict: async (): Promise<SubscriptionItem[]> => {
+    const { data } = await axiosInstance.get<ApiResponse<SubscriptionItem[]>>("/Subscriptions");
+    if (!data?.success || !Array.isArray(data.data)) {
+      throw new Error(data?.message || "Không thể tải danh sách thuê bao để kiểm tra gia hạn.");
+    }
+    return data.data;
+  },
   // Lấy toàn bộ danh sách đăng ký thuê bao
   getSubscriptions: async (): Promise<SubscriptionItem[]> => {
     try {

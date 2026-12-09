@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 import type { DateRangeValue } from "../../../components/common/AppDateRangePicker";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
-import { message } from "antd";
+import { Alert, Button, message } from "antd";
 import { X } from "lucide-react";
 import AppConfirmModal from "../../../components/common/AppConfirmModal";
 
@@ -21,6 +21,7 @@ import type {
 } from "./types/organization.types";
 
 import { userApi } from "../../../api/userApi";
+import { invoiceApi, getInvoiceError, type Invoice } from "../../../api/invoiceApi";
 import { systemSettingApi } from "../../../api/systemSettingApi";
 import {
   subscriptionApi,
@@ -59,6 +60,8 @@ interface Props {
   onBack: () => void;
   onEdit: () => void;
   onChangePackage: () => void;
+  onOpenInvoice: (invoice: Invoice) => void;
+  invoiceReloadKey: number;
 }
 
 type TransactionStatusVariant = "green" | "orange" | "blue" | "red";
@@ -132,10 +135,40 @@ const OrganizationDetailPage: React.FC<Props> = ({
   org,
   onEdit,
   onChangePackage,
+  onOpenInvoice,
+  invoiceReloadKey,
 }) => {
   const [dateRange, setDateRange] = useState<DateRangeValue>([null, null]);
 
   const [keyword, setKeyword] = useState("");
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [loadingInvoices, setLoadingInvoices] = useState(true);
+  const [invoiceError, setInvoiceError] = useState("");
+  const [invoiceRetry, setInvoiceRetry] = useState(0);
+  const [invoicePage, setInvoicePage] = useState(1);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoadingInvoices(true);
+    setInvoiceError("");
+    void invoiceApi.getAll({ organizationId: org.id }, controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted) {
+          setInvoices(rows.filter((invoice) => invoice.organizationId === org.id));
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setInvoices([]);
+          setInvoiceError(getInvoiceError(cause, "Không thể tải lịch sử giao dịch."));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingInvoices(false);
+      });
+
+    return () => controller.abort();
+  }, [org.id, invoiceReloadKey, invoiceRetry]);
 
   const [accountInfo, setAccountInfo] =
     useState<OrganizationAccountInfo | null>(null);
@@ -452,7 +485,63 @@ const OrganizationDetailPage: React.FC<Props> = ({
     }
   };
 
-  const filteredTransactions: TransactionRecord[] = [];
+  const dateFormatter = useMemo(() => new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short",
+  }), []);
+  const dateKeyFormatter = useMemo(() => new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
+  }), []);
+  const invoiceById = useMemo(() => new Map(invoices.map((row) => [row.id, row])), [invoices]);
+  const filteredTransactions: TransactionRecord[] = useMemo(() => {
+    const from = dateRange[0]?.format("YYYY-MM-DD");
+    const to = dateRange[1]?.format("YYYY-MM-DD");
+    const term = keyword.trim().toLocaleLowerCase("vi-VN");
+    return invoices.flatMap((invoice) => {
+      const at = new Date(invoice.paidAt ?? invoice.createdAt);
+      const validDate = Number.isFinite(at.getTime());
+      const dateKey = validDate ? dateKeyFormatter.format(at) : "";
+      if (((from || to) && !dateKey) || (from && dateKey < from) || (to && dateKey > to)) return [];
+      const searchable = [invoice.invoiceCode, invoice.targetPackageName, invoice.transactionType, invoice.status, invoice.paymentMethod]
+        .filter(Boolean).join(" ").toLocaleLowerCase("vi-VN");
+      if (term && !searchable.includes(term)) return [];
+      const variant = invoice.status === "Đã thanh toán" ? "success"
+        : invoice.status === "Đã hủy" ? "cancelled"
+        : invoice.status === "Chờ thanh toán" || invoice.status === "Đang xử lý" ? "pending" : "";
+      return [{
+        id: invoice.id,
+        time: validDate ? dateFormatter.format(at) : "—",
+        storage: "—",
+        validity: "—",
+        price: Number.isFinite(invoice.amountDue) ? `${invoice.amountDue.toLocaleString("vi-VN")} VND` : "—",
+        handler: "—",
+        phone: "—",
+        status: variant,
+        statusLabel: invoice.status || "—",
+        method: invoice.paymentMethod || "—",
+      }];
+    });
+  }, [invoices, dateRange, keyword, dateFormatter, dateKeyFormatter]);
+
+  const historyColumns = useMemo<ColumnsType<TransactionRecord>>(() => transactionColumns.map((column) => {
+    if (column.key !== "time") return column;
+    return {
+      ...column,
+      title: "Thời gian giao dịch",
+      render: (time: string, record: TransactionRecord) => {
+        const invoice = invoiceById.get(record.id);
+        if (!invoice) return time;
+        return (
+          <div>
+            <div>{time}</div>
+            <Button size="small" type="link" style={{ padding: 0 }} onClick={() => onOpenInvoice(invoice)}>
+              {invoice.invoiceCode}
+            </Button>
+            <div>{invoice.transactionType}</div>
+          </div>
+        );
+      },
+    };
+  }), [invoiceById, onOpenInvoice]);
 
   return (
     <div className="org-detail-container">
@@ -674,22 +763,20 @@ const OrganizationDetailPage: React.FC<Props> = ({
             )}
           </div>
 
-          <h3
-            className="org-detail-title org-detail-title--history"
-            title="Backend chưa hỗ trợ API lịch sử giao dịch">
+          <h3 className="org-detail-title org-detail-title--history">
             Lịch sử giao dịch
           </h3>
 
           <div className="org-detail-filter-row">
             <div className="org-detail-filter-date">
               <label className="org-detail-filter-label">
-                Thời gian gia hạn
+                Thời gian giao dịch
               </label>
 
               <AppDateRangePicker
                 width="100%"
                 value={dateRange}
-                onChange={setDateRange}
+                onChange={(value) => { setDateRange(value); setInvoicePage(1); }}
                 startPlaceholder="02/02/2000"
                 endPlaceholder="00/00/0000"
               />
@@ -702,22 +789,33 @@ const OrganizationDetailPage: React.FC<Props> = ({
                 width="100%"
                 placeholder="Từ khóa"
                 value={keyword}
-                onChange={setKeyword}
+                onChange={(value) => { setKeyword(value); setInvoicePage(1); }}
               />
             </div>
           </div>
 
           <div className="org-detail-table-wrapper">
-            <AppTable<TransactionRecord>
-              className="org-detail-table"
-              columns={transactionColumns}
-              dataSource={filteredTransactions}
-              rowKey="id"
-              pagination={{
-                pageSize: 10,
-              }}
-              scroll={{ x: 1025 }}
-            />
+            {invoiceError && (
+              <Alert type="error" showIcon message={invoiceError} action={
+                <Button size="small" onClick={() => setInvoiceRetry((value) => value + 1)}>Thử lại</Button>
+              } />
+            )}
+            {!invoiceError && (
+              <AppTable<TransactionRecord>
+                className="org-detail-table"
+                columns={historyColumns}
+                dataSource={loadingInvoices ? [] : filteredTransactions}
+                loading={loadingInvoices}
+                locale={{ emptyText: invoices.length ? "Không có giao dịch khớp bộ lọc." : "Chưa có giao dịch." }}
+                rowKey="id"
+                pagination={{
+                  pageSize: 10,
+                  current: Math.min(invoicePage, Math.max(1, Math.ceil(filteredTransactions.length / 10))),
+                  onChange: setInvoicePage,
+                }}
+                scroll={{ x: 1025 }}
+              />
+            )}
           </div>
         </section>
       </div>

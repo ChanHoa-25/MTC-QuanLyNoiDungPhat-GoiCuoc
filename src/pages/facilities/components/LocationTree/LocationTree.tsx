@@ -19,6 +19,7 @@ interface LocationTreeProps {
   facilities: Facility[];
   selectedId: string | null;
   canManage: boolean;
+  onCreateRoot?: () => void;
   onSelect: (facility: Facility) => void;
   onAction: (action: FacilityAction, facility: Facility) => void;
 }
@@ -27,6 +28,7 @@ function LocationTree({
   facilities,
   selectedId,
   canManage,
+  onCreateRoot,
   onSelect,
   onAction,
 }: LocationTreeProps) {
@@ -63,6 +65,15 @@ function LocationTree({
   };
   // Menu thao tác với cơ sở
   const getMenuItems = (facility: Facility): MenuProps["items"] => [
+    ...(facility.parentId == null && onCreateRoot
+      ? [
+          {
+            key: "create-sibling",
+            label: "Tạo cơ sở cùng cấp",
+            onClick: onCreateRoot,
+          },
+        ]
+      : []),
     ...(facility.isActive
       ? [
           {

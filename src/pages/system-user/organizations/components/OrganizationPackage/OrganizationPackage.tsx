@@ -706,6 +706,7 @@ const OrganizationPackage: React.FC<Props> = ({
                 <span>Gói có sẵn</span>
               </label>
 
+              {/* Tạm ẩn Gói khác vì API chỉ hỗ trợ gói mặc định.
               <label className="org-pkg-radio-label">
                 <input
                   type="radio"
@@ -718,6 +719,7 @@ const OrganizationPackage: React.FC<Props> = ({
 
                 <span>Gói khác</span>
               </label>
+              */}
             </div>
 
             {isAvailable ? (
