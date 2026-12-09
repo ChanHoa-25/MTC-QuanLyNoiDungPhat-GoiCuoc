@@ -113,6 +113,7 @@ function countBroadcastType(
 export function mapSystemBroadcastReports(
   organizations: OrganizationItem[],
   broadcasts: BroadcastListResponseDto[],
+  playbacks: { id: string; broadcastId: string }[] | null = null,
 ): SystemBroadcastReportItem[] {
   const reportMap = new Map<string, SystemBroadcastReportItem>();
 
@@ -121,6 +122,7 @@ export function mapSystemBroadcastReports(
       id: organization.id,
       organizationName: organization.organizationName,
       ...createEmptySummary(),
+      actualPlaybackCount: playbacks === null ? null : 0,
     });
   });
 
@@ -144,6 +146,21 @@ export function mapSystemBroadcastReports(
     countBroadcastStatus(report, broadcast.status);
     countBroadcastType(report, broadcast);
   });
+
+  if (playbacks !== null) {
+    const organizationByBroadcast = new Map(
+      broadcasts.map(({ id, organizationId }) => [id, organizationId]),
+    );
+    const countedPlaybackIds = new Set<string>();
+    for (const playback of playbacks) {
+      const organizationId = organizationByBroadcast.get(playback.broadcastId);
+      const report = organizationId ? reportMap.get(organizationId) : undefined;
+      if (report && report.actualPlaybackCount !== null && !countedPlaybackIds.has(playback.id)) {
+        countedPlaybackIds.add(playback.id);
+        report.actualPlaybackCount++;
+      }
+    }
+  }
 
   return Array.from(reportMap.values());
 }

@@ -43,12 +43,12 @@ const STATUS_SERIES = [
     color: "#FF8585",
   },
   {
-    dataKey: "notPlayedCount",
+    dataKey: "notPlayingCount",
     name: "Chưa phát",
     color: "#A99BE8",
   },
   {
-    dataKey: "upcomingCount",
+    dataKey: "scheduledCount",
     name: "Sắp tới lịch",
     color: "#80ADF1",
   },
@@ -68,7 +68,7 @@ const STATUS_SERIES = [
     color: "#7ED6E8",
   },
   {
-    dataKey: "completedCount",
+    dataKey: "finishedCount",
     name: "Đã kết thúc",
     color: "#2E4369",
   },
@@ -146,14 +146,16 @@ function BroadcastReport() {
         setLoading(true);
         setLoadFailed(false);
 
-        const { organizations, broadcasts } =
-          await systemReportApi.getBroadcastReportData();
+        const [{ organizations, broadcasts }, playbacks] = await Promise.all([
+          systemReportApi.getBroadcastReportData(),
+          systemReportApi.getCompletedBroadcastPlaybacks().catch(() => null),
+        ]);
 
         if (!mounted) {
           return;
         }
 
-        setReports(mapSystemBroadcastReports(organizations, broadcasts));
+        setReports(mapSystemBroadcastReports(organizations, broadcasts, playbacks));
       } catch {
         if (!mounted) {
           return;
@@ -484,9 +486,9 @@ function BroadcastReport() {
           />
 
           <div className="system-report__note">
-            Dấu — biểu thị dữ liệu chưa xác định. Hiện chưa có dữ liệu phân loại
-            bản tin truyền thanh, bản tin điện tử và số lượt phát thực tế theo
-            từng tổ chức.
+            Dấu — biểu thị dữ liệu chưa xác định. API chưa phân loại bản tin
+            truyền thanh và bản tin điện tử. Lượt phát thực tế chỉ đếm các lượt
+            đã hoàn thành hoặc thành công của những bản tin trong báo cáo.
           </div>
         </div>
 

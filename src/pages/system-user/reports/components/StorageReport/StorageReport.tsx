@@ -21,7 +21,7 @@ import { useActionPanel } from "../../../../../contexts/ActionPanelContext";
 import { systemReportApi } from "../../../../../api/systemReportApi";
 import { exportToCsv } from "../../../../../utils/exportCsv";
 
-import type { SystemStorageReportItem } from "../../types/storageReport.types";
+import type { SystemStorageReportItem, SystemStorageReportOverview } from "../../types/storageReport.types";
 
 import {
   mapSystemStorageReports,
@@ -47,6 +47,8 @@ function StorageReport() {
 
   const [reports, setReports] = useState<SystemStorageReportItem[]>([]);
 
+  const [overview, setOverview] = useState<SystemStorageReportOverview | null>(null);
+  const [overviewFailed, setOverviewFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -93,6 +95,11 @@ function StorageReport() {
     };
 
     void loadReports();
+    // Báo cáo tổng chỉ phản ánh toàn hệ thống, không gán vào từng tổ chức.
+    void systemReportApi.getStorageOverview().then(
+      (data) => { if (mounted) setOverview(data); },
+      () => { if (mounted) setOverviewFailed(true); },
+    );
 
     return () => {
       mounted = false;
@@ -395,6 +402,21 @@ function StorageReport() {
             />
 
             <div className="system-report__note">
+              {selectedOrganization === "all" && overview
+                ? `Toàn hệ thống: đã dùng ${formatStorageGB(overview.usedBytes)} / hạn mức ${formatStorageGB(overview.quotaBytes)}; sử dụng trung bình ${overview.averageUsagePercent.toLocaleString("vi-VN")}%.`
+                : selectedOrganization === "all" && overviewFailed
+                  ? "Không tải được tổng quan dung lượng toàn hệ thống."
+                  : null}
+              {selectedOrganization === "all" && overview && (
+                <>
+                  <br />
+                  Media: {formatStorageGB(overview.mediaBytes)} · Nhật ký thiết bị:{" "}
+                  {formatStorageGB(overview.deviceLogBytes)} · Ảnh chụp thiết bị:{" "}
+                  {formatStorageGB(overview.screenshotBytes)} · Nhật ký hệ thống:{" "}
+                  {formatStorageGB(overview.auditLogBytes)}.
+                </>
+              )}
+              {selectedOrganization === "all" && (overview || overviewFailed) && <br />}
               Chưa có dữ liệu dung lượng đã sử dụng và dung lượng còn lại theo
               từng tổ chức.
             </div>

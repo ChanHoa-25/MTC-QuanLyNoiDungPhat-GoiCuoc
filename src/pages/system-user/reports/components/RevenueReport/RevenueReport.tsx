@@ -366,7 +366,7 @@ function RevenueReport() {
 
           <div className="system-report__note">
             Doanh thu được tính từ các hóa đơn đã thanh toán trong khoảng thời
-            gian được chọn. Gói cước được xác định theo đăng ký còn hiệu lực
+            gian được chọn (ngày theo UTC). Gói cước được xác định theo đăng ký còn hiệu lực
             hiện tại.
           </div>
         </div>
