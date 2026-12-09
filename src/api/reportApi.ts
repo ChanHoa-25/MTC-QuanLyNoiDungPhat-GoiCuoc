@@ -137,11 +137,21 @@ export interface SourceOverviewReport {
 }
 export const reportApi = {
   getEndUserStorage: async (): Promise<EndUserStorageReport> => {
-    const response = await axiosInstance.get<EndUserStorageReport>(
+    const { data: result } = await axiosInstance.get<ApiResponse<EndUserStorageReport>>(
       "/reports/end-user/capacity",
     );
 
-    return response.data;
+    if (result?.success !== true || result.data == null) {
+      throw new Error(result?.message || "Không thể tải báo cáo dung lượng.");
+    }
+    if (
+      !Number.isFinite(result.data.usedBytes) || result.data.usedBytes < 0 ||
+      !Number.isFinite(result.data.limitBytes) || result.data.limitBytes < 0
+    ) {
+      throw new Error("Dữ liệu báo cáo dung lượng không hợp lệ.");
+    }
+
+    return result.data;
   },
 
   getSystemReport: async <T>(

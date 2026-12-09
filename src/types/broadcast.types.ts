@@ -125,6 +125,7 @@ export interface BroadcastListResponseDto {
   broadcastName: string;
   description: string | null;
   broadcastType: string;
+  broadcastTypeDisplay?: string | null;
   priority: number;
   status: string;
   contentType: string;

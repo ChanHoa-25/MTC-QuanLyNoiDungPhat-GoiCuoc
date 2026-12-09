@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Alert, Button } from "antd";
 
 import type { Facility } from "../../../types/facility.types";
 import type { MediaApiItem } from "../../../api/mediaApi";
@@ -107,8 +108,12 @@ function DashboardFacilitiesPage() {
   const countChildren = (facility: Facility) =>
     data.facilities.filter((item) => item.parentId === facility.id).length;
 
-  const countDevices = (facility: Facility) =>
-    data.devices.filter((device) => device.facilityId === facility.id).length;
+  const countDevices = (facility: Facility) => {
+    if (data.devicesError || (data.deviceFacilityId && facility.id !== data.deviceFacilityId)) {
+      return "—";
+    }
+    return data.devices.filter((device) => device.facilityId === facility.id).length;
+  };
 
   const facilityChartData = [
     {
@@ -200,6 +205,14 @@ function DashboardFacilitiesPage() {
             data={facilityChartData}
           />
 
+          {(data.devicesError || data.deviceFacilityId) && (
+            <p>
+              {data.devicesError
+                ? "Không tải được số liệu thiết bị. Dấu — không có nghĩa là 0 thiết bị."
+                : "Số thiết bị chỉ có tại cơ sở được gán. Dấu — nghĩa là chưa có số liệu cho cơ sở đó."}
+            </p>
+          )}
+
           {renderFacilityTable("Danh sách cơ sở hoạt động", activeFacilities)}
 
           {renderFacilityTable(
@@ -211,59 +224,70 @@ function DashboardFacilitiesPage() {
         {/* Thống kê nguồn tin */}
 
         <div>
-          <StatusPie title="Tỷ lệ xử lý media" data={mediaChartData} />
-
-          {MEDIA_STATUS_GROUPS.filter(
-            (group) =>
-              group.key !== "unknown" ||
-              media.some(
-                (item) => getMediaStatus(item.approvalStatus) === "unknown",
-              ),
-          ).map((group) => (
-            <DetailTable<MediaApiItem>
-              key={`${facilityId}-${group.key}`}
-              title={`Danh sách media ${group.name.toLowerCase()}`}
-              rows={media.filter(
-                (item) => getMediaStatus(item.approvalStatus) === group.key,
-              )}
-              columns={[
-                {
-                  title: "Media",
-                  dataIndex: "mediaName",
-                },
-                {
-                  title: "Kích thước",
-                  render: (_, item) => formatSize(item.fileSize),
-                },
-                {
-                  title: "Thời lượng",
-                  render: (_, item) => formatDuration(item.durationSeconds),
-                },
-              ]}
-              describe={(item) => [
-                {
-                  label: "Tên media",
-                  value: item.mediaName,
-                },
-                {
-                  label: "Trạng thái",
-                  value: item.approvalStatus,
-                },
-                {
-                  label: "Kích thước",
-                  value: formatSize(item.fileSize),
-                },
-                {
-                  label: "Thời lượng",
-                  value: formatDuration(item.durationSeconds),
-                },
-                {
-                  label: "Lý do từ chối",
-                  value: item.rejectionReason || "—",
-                },
-              ]}
+          {data.mediaError ? (
+            <Alert
+              type="warning"
+              showIcon
+              message={data.mediaError}
+              action={<Button onClick={data.retry}>Thử lại</Button>}
             />
-          ))}
+          ) : (
+            <>
+              <StatusPie title="Tỷ lệ xử lý media" data={mediaChartData} />
+
+              {MEDIA_STATUS_GROUPS.filter(
+                (group) =>
+                  group.key !== "unknown" ||
+                  media.some(
+                    (item) => getMediaStatus(item.approvalStatus) === "unknown",
+                  ),
+              ).map((group) => (
+                <DetailTable<MediaApiItem>
+                  key={`${facilityId}-${group.key}`}
+                  title={`Danh sách media ${group.name.toLowerCase()}`}
+                  rows={media.filter(
+                    (item) => getMediaStatus(item.approvalStatus) === group.key,
+                  )}
+                  columns={[
+                    {
+                      title: "Media",
+                      dataIndex: "mediaName",
+                    },
+                    {
+                      title: "Kích thước",
+                      render: (_, item) => formatSize(item.fileSize),
+                    },
+                    {
+                      title: "Thời lượng",
+                      render: (_, item) => formatDuration(item.durationSeconds),
+                    },
+                  ]}
+                  describe={(item) => [
+                    {
+                      label: "Tên media",
+                      value: item.mediaName,
+                    },
+                    {
+                      label: "Trạng thái",
+                      value: item.approvalStatus,
+                    },
+                    {
+                      label: "Kích thước",
+                      value: formatSize(item.fileSize),
+                    },
+                    {
+                      label: "Thời lượng",
+                      value: formatDuration(item.durationSeconds),
+                    },
+                    {
+                      label: "Lý do từ chối",
+                      value: item.rejectionReason || "—",
+                    },
+                  ]}
+                />
+              ))}
+            </>
+          )}
         </div>
       </div>
     </DetailLayout>
