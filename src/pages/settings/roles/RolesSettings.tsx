@@ -145,10 +145,6 @@ function RolesSettings() {
     navigate(`${rolesBasePath}/create`);
   }, [navigate, rolesBasePath]);
 
-  const handleDeleteRole = useCallback(() => {
-    message.warning("Backend chưa hỗ trợ chức năng xóa vai trò.");
-  }, []);
-
   const actions = useMemo<AppActionPanelItem[]>(
     () => [
       {
@@ -161,19 +157,12 @@ function RolesSettings() {
       {
         key: "delete-role",
         icon: <Trash2 size={24} />,
-        tooltip: "Xóa vai trò - Backend chưa hỗ trợ",
+        tooltip: "Chưa hỗ trợ xóa vai trò",
         danger: true,
-        disabled: loading || loadFailed || selectedRowKeys.length === 0,
-        onClick: handleDeleteRole,
+        disabled: true,
       },
     ],
-    [
-      loading,
-      loadFailed,
-      selectedRowKeys.length,
-      openCreateRole,
-      handleDeleteRole,
-    ],
+    [loading, loadFailed, openCreateRole],
   );
 
   useEffect(() => {
@@ -233,7 +222,7 @@ function RolesSettings() {
                   {
                     key: "edit",
                     icon: <SquarePen size={24} color="#F26D21" />,
-                    tooltip: "Chỉnh sửa",
+                    tooltip: "Chỉnh sửa quyền",
                     onClick: () =>
                       navigate(`${rolesBasePath}/${record.id}/edit`),
                   },
