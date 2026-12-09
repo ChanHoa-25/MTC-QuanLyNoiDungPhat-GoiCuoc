@@ -414,7 +414,7 @@ export const routes: RouteObject[] = [
 
               {
                 path: `${SYSTEM_ROUTES.PACKAGES}/create`,
-                element: <PackageCreatePage />,
+                element: <Navigate to={SYSTEM_ROUTES.PACKAGES} replace />,
               },
               {
                 path: `${SYSTEM_ROUTES.PACKAGES}/:id/edit`,

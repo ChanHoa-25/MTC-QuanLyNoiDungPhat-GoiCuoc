@@ -48,9 +48,35 @@
 }
 
 .package-history-stat-card--blue .package-history-stat-value {
-  font-size: 28px;
-  line-height: 38px;
+  gap: 8px;
+  font-size: 48px;
+  line-height: 1.05;
   letter-spacing: -0.04em;
+}
+
+.package-history-stat-card--blue .package-history-stat-value[data-long="true"] {
+  font-size: 26px;
+  line-height: 1.15;
+}
+
+.package-history-stat-amount {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.package-history-stat-currency {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 18px;
+  letter-spacing: 0;
+}
+
+.package-history-stat-value[data-long="true"] .package-history-stat-currency {
+  align-self: center;
+  margin-top: 0;
 }
 
 .package-history-stat-label {
@@ -72,3 +98,4 @@
   white-space: nowrap;
   box-sizing: border-box;
 }
+

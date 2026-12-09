@@ -347,7 +347,6 @@ function UpgradePackageDetail() {
               width="100%"
               value="ALL"
               options={STATUS_OPTIONS}
-              disabled
             />
           </div>
 

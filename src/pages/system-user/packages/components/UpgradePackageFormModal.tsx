@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { InputNumber, Modal, Spin } from "antd";
+import { InputNumber, Modal, Spin, Switch } from "antd";
 import axios from "axios";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
@@ -560,6 +560,20 @@ function UpgradePackageFormModal({
             />
 
             {renderError("price")}
+          </div>
+
+          <div className="upgrade-form-field">
+            <label>Mở bán</label>
+            <div>
+              <Switch
+                aria-label="Mở bán gói nâng cấp"
+                checked={form.isActive}
+                checkedChildren="Bật"
+                unCheckedChildren="Tắt"
+                disabled={saving}
+                onChange={(checked) => updateField("isActive", checked)}
+              />
+            </div>
           </div>
 
           <div className="upgrade-form-field">
