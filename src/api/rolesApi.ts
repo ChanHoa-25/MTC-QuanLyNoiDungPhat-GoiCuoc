@@ -84,11 +84,17 @@ export const rolesApi = {
     id: string,
     dto: AssignPermissionsDto,
   ): Promise<void> => {
-    const response = await axiosInstance.post<ApiResponse<unknown>>(
+    const { data: result } = await axiosInstance.post<ApiResponse<boolean>>(
       `/Roles/${encodeURIComponent(id)}/permissions`,
       dto,
     );
 
-    unwrapResponse(response.data);
+    if (result?.success !== true) {
+      throw new Error(result?.message || "Không thể lưu phân quyền vai trò.");
+    }
+
+    if (result.data !== true) {
+      throw new Error("Máy chủ chưa xác nhận lưu phân quyền vai trò.");
+    }
   },
 };
