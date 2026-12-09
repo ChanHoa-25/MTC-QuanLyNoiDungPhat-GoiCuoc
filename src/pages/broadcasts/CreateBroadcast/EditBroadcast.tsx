@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Checkbox,
@@ -313,14 +313,16 @@ function EditBroadcast() {
   const [source, setSource] = useState<BroadcastSourceSelection | null>(null);
   const [sourceModified, setSourceModified] = useState(false);
   const [saveError, setSaveError] = useState<string>();
-  const savedScheduleIds = useRef(new Set<string>());
+  const [removedSchedules, setRemovedSchedules] = useState<string[]>([]);
+  const [needsReload, setNeedsReload] = useState(false);
 
   useEffect(() => {
     if (!id || !canEdit) return;
 
     let active = true;
     setSaveError(undefined);
-    savedScheduleIds.current.clear();
+    setRemovedSchedules([]);
+    setNeedsReload(false);
     void broadcastApi
       .getById(id, facilityId)
       .then(async (detail) => {
@@ -426,7 +428,7 @@ function EditBroadcast() {
     playMode,
     schedules: drafts,
   }: EditFields) => {
-    if (!detail || !canEdit || saving) return;
+    if (!detail || !canEdit || saving || needsReload) return;
 
     setSaving(true);
     setSaveError(undefined);
@@ -443,8 +445,11 @@ function EditBroadcast() {
       }
       const priority = broadcastType === "Ưu tiên";
       const oldPriority = detail.isPriority || detail.priority === 1;
+      if (playMode === "Phát theo lịch" && !detail.schedules.some(({ id }) => !removedSchedules.includes(id))) {
+        throw new Error("Bản tin phát theo lịch phải còn ít nhất một lịch phát.");
+      }
       const changes = (detail.schedules ?? []).flatMap((schedule, index) => {
-        if (savedScheduleIds.current.has(schedule.id)) return [];
+        if (removedSchedules.includes(schedule.id)) return [];
         const original = getScheduleFields(schedule);
         const draft = drafts?.[index] ?? original;
         const scopeChanged =
@@ -533,7 +538,10 @@ function EditBroadcast() {
       saved = true;
       for (const { id: scheduleId, data } of changes) {
         await broadcastApi.updateSchedule(scheduleId, data);
-        savedScheduleIds.current.add(scheduleId);
+        savedSchedules += 1;
+      }
+      for (const scheduleId of removedSchedules) {
+        await broadcastApi.deleteSchedule(scheduleId);
         savedSchedules += 1;
       }
       message.success("Đã cập nhật bản tin");
@@ -552,6 +560,7 @@ function EditBroadcast() {
           ? `Thông tin bản tin đã lưu. Đã xác nhận ${savedSchedules} thay đổi lịch. Hãy tải lại để đối chiếu phần còn lại. ${reason}`
           : reason,
       );
+      if (saved) setNeedsReload(true);
     } finally {
       setSaving(false);
     }
@@ -597,8 +606,7 @@ function EditBroadcast() {
             playMode: detail.playMode || "Phát theo lịch",
             schedules: schedules.map(getScheduleFields),
           }}
-          disabled={saving}
-          onValuesChange={() => savedScheduleIds.current.clear()}
+          disabled={saving || needsReload}
           onFinish={save}>
           <div className="create-broadcast__main-grid">
             <BroadcastInfo
@@ -626,7 +634,15 @@ function EditBroadcast() {
               {!immediate && schedules.length === 0 && (
                 <p>Chưa có lịch phát.</p>
               )}
-              {schedules.map((schedule, index) => (
+              {schedules.map((schedule, index) => removedSchedules.includes(schedule.id) ? (
+                <div key={schedule.id}>
+                  <p>Lịch {index + 1} sẽ được xóa khi lưu.</p>
+                  <AppButton variant="outline" width="auto" disabled={saving || needsReload} onClick={() =>
+                    setRemovedSchedules((items) => items.filter((item) => item !== schedule.id))}>
+                    Giữ lịch
+                  </AppButton>
+                </div>
+              ) : (
                 <fieldset
                   key={schedule.id}
                   className="create-broadcast__schedule-box"
@@ -638,6 +654,12 @@ function EditBroadcast() {
                     </legend>
                   )}
                   {schedule.isLocked && <p>Lịch phát đã khóa.</p>}
+                  {!schedule.isLocked && (
+                    <AppButton variant="outline" width="auto" disabled={saving || needsReload} onClick={() =>
+                      setRemovedSchedules((items) => [...items, schedule.id])}>
+                      Xóa lịch phát
+                    </AppButton>
+                  )}
                   <div className="create-broadcast__schedule-grid">
                     <div className="create-broadcast__schedule-left">
                       <div className="create-broadcast__field-label">
@@ -675,7 +697,6 @@ function EditBroadcast() {
                                 end ? dayjs(end) : null,
                               ]}
                               onChange={([from, to]) => {
-                                savedScheduleIds.current.clear();
                                 form.setFieldValue(
                                   ["schedules", index, "startDate"],
                                   from?.format("YYYY-MM-DD") ?? "",
@@ -898,7 +919,6 @@ function EditBroadcast() {
               organizationId={detail.organizationId}
               value={source}
               onChange={(value) => {
-                savedScheduleIds.current.clear();
                 setSource(value);
                 setSourceModified(true);
               }}
@@ -913,7 +933,7 @@ function EditBroadcast() {
                   readOnly
                 />
               </Form.Item>
-              {schedules.map((schedule, index) => (
+              {schedules.map((schedule, index) => !removedSchedules.includes(schedule.id) && (
                 <Form.Item
                   key={schedule.id}
                   name={["schedules", index, "deviceIds"]}
@@ -931,6 +951,11 @@ function EditBroadcast() {
           </div>
 
           {saveError && <Alert type="error" showIcon message={saveError} />}
+          {needsReload && (
+            <AppButton variant="outline" width="auto" disabled={false} onClick={() => window.location.reload()}>
+              Tải lại bản tin
+            </AppButton>
+          )}
           <div className="create-broadcast__footer">
             <AppButton
               variant="outline"
