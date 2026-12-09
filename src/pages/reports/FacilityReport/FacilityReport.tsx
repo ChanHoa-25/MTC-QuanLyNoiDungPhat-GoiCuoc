@@ -25,6 +25,7 @@ import "./FacilityReport.css";
 interface FacilityReportResult {
   scopeKey: string;
   facilities: Facility[];
+  summary?: Awaited<ReturnType<typeof reportApi.getFacilityStatistics>>;
   loadFailed?: boolean;
 }
 
@@ -112,10 +113,12 @@ function FacilityReport() {
 
     let active = true;
 
-    reportApi
-      .getFacilityManagementReportFacilities(organizationId, assignedFacilityId)
-      .then((facilities) => {
-        if (active) setResult({ scopeKey, facilities });
+    Promise.all([
+      reportApi.getFacilityManagementReportFacilities(organizationId, assignedFacilityId),
+      reportApi.getFacilityStatistics().catch(() => undefined),
+    ])
+      .then(([facilities, summary]) => {
+        if (active) setResult({ scopeKey, facilities, summary });
       })
       .catch(() => {
         if (active) setResult({ scopeKey, facilities: [], loadFailed: true });
@@ -192,16 +195,20 @@ function FacilityReport() {
       name: facility.facilityName,
       count: collectBranch(facility).length - 1,
     }));
-    const active = scopedFacilities.filter(
-      (facility) => facility.isActive,
-    ).length;
+    // facilityId trong API tổng hợp chỉ lọc đúng một cơ sở, không gồm cơ sở
+    // con. Khi chọn một nhánh, giữ thống kê dựa trên danh sách cơ sở có quyền.
+    const summary = !selectedFacility ? currentResult?.summary : undefined;
+    const active = summary
+      ? summary.status.reduce((count, row) => count + (row.active ? row.count : 0), 0)
+      : scopedFacilities.filter((facility) => facility.isActive).length;
+    const total = summary?.descendants ?? scopedFacilities.length;
     const statusData =
-      scopedFacilities.length > 0
+      total > 0
         ? [
             {
               name: selectedFacility?.facilityName ?? "Tất cả",
               active,
-              inactive: scopedFacilities.length - active,
+              inactive: total - active,
             },
           ]
         : [];

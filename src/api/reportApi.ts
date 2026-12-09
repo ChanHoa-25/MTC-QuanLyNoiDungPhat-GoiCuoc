@@ -107,6 +107,31 @@ async function loadReportFacilities(
 
   return facilities.filter((facility) => allowedIds.has(facility.id));
 }
+interface EndUserReportParams {
+  facilityId?: string;
+  from?: string;
+  to?: string;
+}
+
+interface FacilityReportStatistics {
+  descendants: number;
+  status: { active: boolean; count: number }[];
+}
+
+async function getEndUserReport<T>(
+  group: "facilities" | "devices" | "media" | "broadcasts",
+  params?: EndUserReportParams,
+): Promise<T> {
+  const { data: response } = await axiosInstance.get<ApiResponse<T>>(
+    `/reports/end-user/${group}`,
+    { params },
+  );
+  if (response?.success !== true || response.data == null) {
+    throw new Error(response?.message || "Không thể tải dữ liệu báo cáo.");
+  }
+  return response.data;
+}
+
 interface SourceReportParams {
   organizationId?: string;
   facilityId?: string | null;
@@ -174,30 +199,28 @@ export const reportApi = {
   ): Promise<Facility[]> =>
     loadReportFacilities(organizationId, assignedFacilityId),
 
-  getBroadcastScheduleStatistics: async (params: {
-    facilityId?: string;
-    from?: string;
-    to?: string;
-  }): Promise<BroadcastScheduleStatistics> => {
-    const { data } = await axiosInstance.get<BroadcastScheduleStatistics>(
-      "/reports/end-user/broadcasts",
-      { params },
-    );
-    if (!Array.isArray(data?.schedulesByFacility)) {
+  getFacilityStatistics: async (): Promise<FacilityReportStatistics> => {
+    const data = await getEndUserReport<FacilityReportStatistics>("facilities");
+    if (!Number.isSafeInteger(data.descendants) || data.descendants < 0 || !Array.isArray(data.status)) {
+      throw new Error("Dữ liệu thống kê cơ sở không hợp lệ.");
+    }
+    return data;
+  },
+
+  getBroadcastScheduleStatistics: async (
+    params: EndUserReportParams,
+  ): Promise<BroadcastScheduleStatistics> => {
+    const data = await getEndUserReport<BroadcastScheduleStatistics>("broadcasts", params);
+    if (!Array.isArray(data.schedulesByFacility) || !Array.isArray(data.status)) {
       throw new Error("Không thể tải thống kê lịch phát.");
     }
     return data;
   },
 
-  getDeviceStatistics: async (params?: {
-    facilityId?: string;
-    from?: string;
-    to?: string;
-  }): Promise<DeviceReportStatistics> => {
-    const { data } = await axiosInstance.get<DeviceReportStatistics>(
-      "/reports/end-user/devices",
-      { params },
-    );
+  getDeviceStatistics: async (
+    params?: EndUserReportParams,
+  ): Promise<DeviceReportStatistics> => {
+    const data = await getEndUserReport<DeviceReportStatistics>("devices", params);
 
     if (
       !Array.isArray(data?.byFacility) ||
@@ -229,14 +252,14 @@ export const reportApi = {
   getSourceOverview: async (
     facilityId?: string,
   ): Promise<SourceOverviewReport> => {
-    const response = await axiosInstance.get<SourceOverviewReport>(
-      "/reports/end-user/media",
-      {
-        params: facilityId ? { facilityId } : undefined,
-      },
+    const data = await getEndUserReport<SourceOverviewReport>(
+      "media",
+      facilityId ? { facilityId } : undefined,
     );
-
-    return response.data;
+    if (!Array.isArray(data.byType) || !Array.isArray(data.byCategory)) {
+      throw new Error("Dữ liệu báo cáo nguồn tin không hợp lệ.");
+    }
+    return data;
   },
 
   getSourceReportsFromAggregate: async (

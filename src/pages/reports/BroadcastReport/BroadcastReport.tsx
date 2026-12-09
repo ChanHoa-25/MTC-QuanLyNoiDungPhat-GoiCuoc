@@ -242,6 +242,12 @@ function BroadcastReport() {
   const metricsAvailable =
     !loading && !failed && !invalidDateRange && !hasUnresolvedFacilities;
 
+  // BE đếm các lịch theo trạng thái của bản tin, không phải kết quả thiết bị.
+  const finished = statistics?.status.reduce(
+    (count, row) => count + (row.status === "Đã kết thúc" ? row.count : 0),
+    0,
+  );
+
   const exportDisabled = !metricsAvailable || rows.length === 0;
 
   const handleExport = useCallback(() => {
@@ -369,15 +375,15 @@ function BroadcastReport() {
               />
 
               <ReportMetricCard
-                label="Số lịch phát đã hoàn thành"
-                value={null}
+                label="Số lịch thuộc bản tin đã kết thúc"
+                value={metricsAvailable ? (finished ?? null) : null}
                 icon={<MapPin />}
               />
             </div>
           </Spin>
 
           <p className="broadcast-report__note">
-            API báo cáo hiện chưa cung cấp số lịch phát đã hoàn thành.
+            Theo trạng thái bản tin, không phải số lượt phát thành công trên thiết bị.
           </p>
         </div>
 
