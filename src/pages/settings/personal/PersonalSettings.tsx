@@ -32,7 +32,7 @@ const newsViewOptions = [
     value: "Table",
   },
   {
-    label: "Dạng lưới (chưa hỗ trợ lưu)",
+    label: "Dạng lưới (chưa hỗ trợ)",
     value: "Grid",
     disabled: true,
   },
@@ -181,6 +181,10 @@ function PersonalSettings() {
     });
   }
 
+  const viewOptions = savedSettings?.newsViewMode === "Calendar"
+    ? [...newsViewOptions, { label: "Dạng lịch (đã lưu)", value: "Calendar", disabled: true }]
+    : newsViewOptions;
+
   const handleEdit = useCallback(() => {
     if (!canEdit || !savedSettings || savingRef.current) {
       return;
@@ -218,7 +222,7 @@ function PersonalSettings() {
 
     try {
       const data = await systemSettingApi.updateCurrentUserPersonalSetting({
-        timezone: draft.timezone,
+        timezone: draft.timezone !== savedSettings.timezone ? draft.timezone : undefined,
         broadcastViewMode:
           draft.newsViewMode !== savedSettings.newsViewMode
             ? draft.newsViewMode
@@ -350,16 +354,10 @@ function PersonalSettings() {
           <AppSelect
             id="personal-settings-view-mode"
             width={325}
-            placeholder={
-              displayedSettings?.newsViewMode === "Calendar"
-                ? "Chế độ đã lưu chưa có trong danh sách"
-                : "Chọn chế độ xem"
-            }
-            value={
-              displayedSettings?.newsViewMode === "Table" ? "Table" : undefined
-            }
+            placeholder="Chọn chế độ xem"
+            value={displayedSettings?.newsViewMode}
             disabled={!isEditing || saving}
-            options={newsViewOptions}
+            options={viewOptions}
             onChange={(value: string) => {
               if (value !== "Table") return;
 

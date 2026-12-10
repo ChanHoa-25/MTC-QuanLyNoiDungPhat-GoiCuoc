@@ -4,7 +4,10 @@ import { SquarePen } from "lucide-react";
 import { Navigate } from "react-router-dom";
 
 import { systemSettingApi } from "../../../api/systemSettingApi";
-import type { TimezoneItemDto } from "../../../api/systemSettingApi";
+import type {
+  OrganizationBroadcastSettingDto,
+  TimezoneItemDto,
+} from "../../../api/systemSettingApi";
 import AppButton from "../../../components/common/AppButton";
 import AppSelect from "../../../components/common/AppSelect";
 import { ROUTES } from "../../../constants/route.constants";
@@ -20,6 +23,30 @@ interface SystemSettingsState {
   organizationId: string;
   mode: BroadcastCreationMode;
   timezone: string;
+  canEdit: boolean;
+}
+
+function readSystemSettings(
+  data: OrganizationBroadcastSettingDto,
+  organizationId: string,
+): SystemSettingsState {
+  if (data?.organizationId?.toLowerCase() !== organizationId.toLowerCase()) {
+    throw new Error("Thiết lập trả về không thuộc tổ chức hiện tại.");
+  }
+
+  if (data.broadcastMode !== "Phát theo cơ sở" && data.broadcastMode !== "Phát theo thiết bị") {
+    throw new Error("API trả về chế độ tạo bản tin không hợp lệ.");
+  }
+
+  const timezone = data.timezone?.trim();
+  if (!timezone) throw new Error("API chưa trả về múi giờ của tổ chức.");
+
+  return {
+    organizationId,
+    mode: data.broadcastMode === "Phát theo thiết bị" ? "device" : "facility",
+    timezone,
+    canEdit: data.canEdit === true,
+  };
 }
 
 export function SystemSettings() {
@@ -62,24 +89,10 @@ export function SystemSettings() {
           return;
         }
 
-        if (
-          data.broadcastMode !== "Phát theo cơ sở" &&
-          data.broadcastMode !== "Phát theo thiết bị"
-        ) {
-          throw new Error("API trả về chế độ tạo bản tin không hợp lệ.");
+        if (!Array.isArray(availableTimezones)) {
+          throw new Error("Danh sách múi giờ trả về không hợp lệ.");
         }
-
-        const timezone = data.timezone?.trim();
-        if (!timezone) {
-          throw new Error("API chưa trả về múi giờ của tổ chức.");
-        }
-
-        setSavedSettings({
-          organizationId,
-          mode:
-            data.broadcastMode === "Phát theo thiết bị" ? "device" : "facility",
-          timezone,
-        });
+        setSavedSettings(readSystemSettings(data, organizationId));
         setTimezones(availableTimezones);
       } catch (error) {
         if (!active || sessionVersion !== authStorage.getSessionVersion()) {
@@ -105,12 +118,12 @@ export function SystemSettings() {
     };
   }, [organizationId]);
 
-  const canEdit =
-    Boolean(organizationId) &&
-    !loading &&
-    savedSettings?.organizationId === organizationId;
+  const settingsLoaded =
+    !loading && savedSettings !== null &&
+    savedSettings.organizationId === organizationId;
+  const canEdit = settingsLoaded && savedSettings.canEdit;
   const isEditing = draft !== null && canEdit;
-  const displayedSettings = canEdit ? (draft ?? savedSettings) : null;
+  const displayedSettings = settingsLoaded ? (isEditing ? draft : savedSettings) : null;
   const hasChanges =
     draft !== null &&
     savedSettings !== null &&
@@ -172,7 +185,7 @@ export function SystemSettings() {
     setSaving(true);
 
     try {
-      await systemSettingApi.updateBroadcastSetting(draft.organizationId, {
+      const data = await systemSettingApi.updateBroadcastSetting(draft.organizationId, {
         broadcastMode:
           draft.mode === "facility" ? "Phát theo cơ sở" : "Phát theo thiết bị",
         timezone: draft.timezone,
@@ -180,7 +193,7 @@ export function SystemSettings() {
 
       if (sessionVersion !== authStorage.getSessionVersion()) return;
 
-      setSavedSettings(draft);
+      setSavedSettings(readSystemSettings(data, draft.organizationId));
       setDraft(null);
       message.success("Đã lưu thiết lập hệ thống.");
     } catch (error) {

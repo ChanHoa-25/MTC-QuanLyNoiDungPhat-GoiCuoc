@@ -677,6 +677,7 @@ function CreateBroadcast() {
         <BroadcastConflictModal
           conflict={scheduleConflict.result}
           facilityId={scheduleConflict.payload.facilityId}
+          isPriority={scheduleConflict.payload.broadcastType === "Ưu tiên"}
           onClose={() => setScheduleConflict(null)}
           onRefresh={refreshScheduleConflict}
           onOverwrite={overwriteScheduleConflict}

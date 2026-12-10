@@ -36,10 +36,13 @@ import type {
 } from "../../../components/common/AppStatusTag";
 import MediaRejectModal from "../../../components/media/MediaRejectModal/MediaRejectModal";
 import { useAuth } from "../../../contexts/AuthContext";
-import { armBroadcastDemo } from "../../../layouts/components/ScheduledBroadcastDemo";
+import { armScheduledBroadcast } from "../../../layouts/components/ScheduledBroadcastPlayer";
 import { useFacility } from "../../../contexts/FacilityContext";
 import { broadcastApi } from "../../../api/broadcastApi";
-import { mapDtoToBroadcastItem, mapRepeatTypeToUi } from "../../../types/broadcast.types";
+import {
+  mapDtoToBroadcastItem,
+  mapRepeatTypeToUi,
+} from "../../../types/broadcast.types";
 import type { BroadcastListItem } from "../../../types/broadcast.types";
 
 import {
@@ -73,7 +76,13 @@ const ListPlayIcon = createLucideIcon("ListPlay", [
   ["path", { d: "m15 14 5 3.5-5 3.5z", key: "play" }],
 ]);
 
-type ConfirmAction = "delete" | "approve" | "reject" | "cancel" | "pause" | "resume";
+type ConfirmAction =
+  | "delete"
+  | "approve"
+  | "reject"
+  | "cancel"
+  | "pause"
+  | "resume";
 
 const allFilterOption = { value: "all", label: "Tất cả" };
 
@@ -152,7 +161,10 @@ function FacilityBroadcasts({
   const [pageSize, setPageSize] = useState(10);
 
   // Popup xác nhận
-  const [confirmAction, setConfirmAction] = useState<Exclude<ConfirmAction, "reject"> | null>(null);
+  const [confirmAction, setConfirmAction] = useState<Exclude<
+    ConfirmAction,
+    "reject"
+  > | null>(null);
   const [actionIds, setActionIds] = useState<string[]>([]);
 
   const broadcastType = filters.type ? typeLabels[filters.type] : undefined;
@@ -170,22 +182,28 @@ function FacilityBroadcasts({
         setTotalItems(0);
         return;
       }
-      const status = approvalStatus && approvalStatus !== "approved"
-        ? approvalLabels[approvalStatus]
-        : broadcastStatus && broadcastStatus !== "not-playing"
-          ? broadcastLabels[broadcastStatus]
-          : undefined;
+      const status =
+        approvalStatus && approvalStatus !== "approved"
+          ? approvalLabels[approvalStatus]
+          : broadcastStatus && broadcastStatus !== "not-playing"
+            ? broadcastLabels[broadcastStatus]
+            : undefined;
       // BE only filters by one status and uses UTC start dates for its date query.
       // Read candidate pages before applying the remaining UI filters.
       const filterSchedules = Boolean(repeatType || fromDate || toDate);
-      const filterAll = filterSchedules || approvalStatus === "approved" ||
-        broadcastStatus === "not-playing" || Boolean(approvalStatus && broadcastStatus);
+      const filterAll =
+        filterSchedules ||
+        approvalStatus === "approved" ||
+        broadcastStatus === "not-playing" ||
+        Boolean(approvalStatus && broadcastStatus);
       const fetchPage = (pageIndex: number) => {
         const params = {
           search: keyword.trim() || undefined,
           status,
           broadcastType,
-          startDateTo: toDate ? `${dayjs(toDate).add(1, "day").format("YYYY-MM-DD")}T00:00:00Z` : undefined,
+          startDateTo: toDate
+            ? `${dayjs(toDate).add(1, "day").format("YYYY-MM-DD")}T00:00:00Z`
+            : undefined,
           pageIndex,
           pageSize: filterAll ? 50 : pageSize,
         };
@@ -202,36 +220,63 @@ function FacilityBroadcasts({
 
       if (requestId !== listRequestId.current) return;
 
-      const mapItems = (items: typeof res.items) => Promise.all(
+      const mapItems = (items: typeof res.items) =>
+        Promise.all(
           items.map(async (dto) => {
             const item = mapDtoToBroadcastItem(dto);
-            if ((approvalStatus && item.approvalStatus !== approvalStatus) ||
-                (broadcastStatus && item.broadcastStatus !== broadcastStatus)) return null;
-            if (!dto.totalSchedules && !item.startDate) return filterSchedules ? null : item;
+            if (
+              (approvalStatus && item.approvalStatus !== approvalStatus) ||
+              (broadcastStatus && item.broadcastStatus !== broadcastStatus)
+            )
+              return null;
+            if (!dto.totalSchedules && !item.startDate)
+              return filterSchedules ? null : item;
 
             try {
-              const detail = isChildFacility && selectedFacilityId
-                ? await broadcastApi.getSubFacilityBroadcastDetail(selectedFacilityId, dto.id)
-                : await broadcastApi.getById(dto.id, selectedFacilityId || undefined);
-              const schedules = detail.schedules?.slice().sort(
-                (a, b) => Date.parse(a.startDate) - Date.parse(b.startDate),
-              ) ?? [];
+              const detail =
+                isChildFacility && selectedFacilityId
+                  ? await broadcastApi.getSubFacilityBroadcastDetail(
+                      selectedFacilityId,
+                      dto.id,
+                    )
+                  : await broadcastApi.getById(
+                      dto.id,
+                      selectedFacilityId || undefined,
+                    );
+              const schedules =
+                detail.schedules
+                  ?.slice()
+                  .sort(
+                    (a, b) => Date.parse(a.startDate) - Date.parse(b.startDate),
+                  ) ?? [];
               const matchingSchedule = schedules.find((schedule) => {
                 const start = dayjs(schedule.startDate).format("YYYY-MM-DD");
                 const end = dayjs(schedule.endDate).format("YYYY-MM-DD");
-                return (!repeatType || mapRepeatTypeToUi(schedule.repeatType) === repeatType) &&
-                  (!fromDate || end >= fromDate) && (!toDate || start <= toDate);
+                return (
+                  (!repeatType ||
+                    mapRepeatTypeToUi(schedule.repeatType) === repeatType) &&
+                  (!fromDate || end >= fromDate) &&
+                  (!toDate || start <= toDate)
+                );
               });
               if (filterSchedules && !matchingSchedule) return null;
               return {
                 ...item,
                 ...(matchingSchedule && {
-                  startDate: dayjs(matchingSchedule.startDate).format("YYYY-MM-DD"),
+                  startDate: dayjs(matchingSchedule.startDate).format(
+                    "YYYY-MM-DD",
+                  ),
                   endDate: dayjs(matchingSchedule.endDate).format("YYYY-MM-DD"),
-                  scheduleRepeatType: mapRepeatTypeToUi(matchingSchedule.repeatType),
-                  broadcastTimes: matchingSchedule.timeSlots?.map(({ startTime, endTime }) =>
-                    `${startTime.slice(0, 5)} - ${endTime.slice(0, 5)}`,
-                  ).join(", ") || undefined,
+                  scheduleRepeatType: mapRepeatTypeToUi(
+                    matchingSchedule.repeatType,
+                  ),
+                  broadcastTimes:
+                    matchingSchedule.timeSlots
+                      ?.map(
+                        ({ startTime, endTime }) =>
+                          `${startTime.slice(0, 5)} - ${endTime.slice(0, 5)}`,
+                      )
+                      .join(", ") || undefined,
                 }),
               };
             } catch (error) {
@@ -239,16 +284,20 @@ function FacilityBroadcasts({
               return item;
             }
           }),
-      );
+        );
       const mappedItems = await mapItems(res.items);
       for (let page = 2; filterAll && page <= res.totalPages; page += 1) {
         if (requestId !== listRequestId.current) return;
-        mappedItems.push(...await mapItems((await fetchPage(page)).items));
+        mappedItems.push(...(await mapItems((await fetchPage(page)).items)));
       }
       if (requestId !== listRequestId.current) return;
-      const matches = mappedItems.filter((item): item is BroadcastListItem => item !== null);
+      const matches = mappedItems.filter(
+        (item): item is BroadcastListItem => item !== null,
+      );
       const offset = (currentPage - 1) * pageSize;
-      setBroadcasts(filterAll ? matches.slice(offset, offset + pageSize) : matches);
+      setBroadcasts(
+        filterAll ? matches.slice(offset, offset + pageSize) : matches,
+      );
       setTotalItems(filterAll ? matches.length : res.totalCount);
     } catch (error) {
       if (requestId !== listRequestId.current) return;
@@ -347,19 +396,30 @@ function FacilityBroadcasts({
       }
 
       if (confirmAction === "pause") {
-        await broadcastApi.pause(actionIds[0], {}, selectedFacilityId || undefined);
+        await broadcastApi.pause(
+          actionIds[0],
+          {},
+          selectedFacilityId || undefined,
+        );
         message.success("Đã dừng phát bản tin");
       }
 
       if (confirmAction === "resume") {
-        await broadcastApi.resume(actionIds[0], selectedFacilityId || undefined);
+        await broadcastApi.resume(
+          actionIds[0],
+          selectedFacilityId || undefined,
+        );
         message.success("Đã tiếp tục phát bản tin");
       }
 
       if (confirmAction === "approve") {
         const approvedBroadcasts = await Promise.all(
           actionIds.map((id) =>
-            broadcastApi.approve(id, { overwrite: false }, selectedFacilityId || undefined),
+            broadcastApi.approve(
+              id,
+              { overwrite: false },
+              selectedFacilityId || undefined,
+            ),
           ),
         );
         message.success(
@@ -369,7 +429,7 @@ function FacilityBroadcasts({
         );
         // Chuyển bản tin vừa duyệt cho khung demo khi người dùng duyệt từng bản tin.
         if (user?.userId && approvedBroadcasts.length === 1) {
-          armBroadcastDemo(
+          armScheduledBroadcast(
             user.userId,
             approvedBroadcasts[0],
             selectedFacilityId || undefined,
@@ -398,7 +458,11 @@ function FacilityBroadcasts({
     try {
       await Promise.all(
         actionIds.map((id) =>
-          broadcastApi.reject(id, { rejectionReason: reason }, selectedFacilityId || undefined),
+          broadcastApi.reject(
+            id,
+            { rejectionReason: reason },
+            selectedFacilityId || undefined,
+          ),
         ),
       );
       message.success(
@@ -414,7 +478,9 @@ function FacilityBroadcasts({
     } catch (err: any) {
       console.error("Từ chối duyệt bản tin thất bại:", err);
       message.error(
-        err?.response?.data?.message || err?.message || "Từ chối duyệt thất bại",
+        err?.response?.data?.message ||
+          err?.message ||
+          "Từ chối duyệt thất bại",
       );
     } finally {
       setActionLoading(false);
@@ -428,7 +494,8 @@ function FacilityBroadcasts({
   const canReject = (item: BroadcastItem) =>
     canReview && item.approvalStatus === "pending" && item.canReject === true;
   const canDelete = (item: BroadcastItem) =>
-    canRemove && item.canDelete === true &&
+    canRemove &&
+    item.canDelete === true &&
     (item.approvalStatus === "pending" ||
       item.approvalStatus === "rejected" ||
       item.broadcastStatus === "cancelled");
@@ -439,9 +506,15 @@ function FacilityBroadcasts({
     item.canCancel === true;
 
   const canPause = (item: BroadcastItem) =>
-    (canReview || canRemove) && item.type === "normal" && item.broadcastStatus === "playing" && item.canPause === true;
+    (canReview || canRemove) &&
+    item.type === "normal" &&
+    item.broadcastStatus === "playing" &&
+    item.canPause === true;
   const canResume = (item: BroadcastItem) =>
-    (canReview || canRemove) && item.type === "normal" && item.broadcastStatus === "paused" && item.canResume === true;
+    (canReview || canRemove) &&
+    item.type === "normal" &&
+    item.broadcastStatus === "paused" &&
+    item.canResume === true;
 
   const selectedItems = broadcasts.filter((item) =>
     selectedRowKeys.includes(item.id),
@@ -573,32 +646,46 @@ function FacilityBroadcasts({
           <AppTableActions
             actions={[
               ...(!isChildFacility && showActions && canEdit(record)
-                ? [{
-                    key: "edit",
-                    icon: <SquarePen size={20} />,
-                    tooltip: "Sửa bản tin",
-                    disabled: loading || actionLoading,
-                    onClick: () => navigate(`/broadcasts/${encodeURIComponent(record.id)}/edit`),
-                  }]
+                ? [
+                    {
+                      key: "edit",
+                      icon: <SquarePen size={20} />,
+                      tooltip: "Sửa bản tin",
+                      disabled: loading || actionLoading,
+                      onClick: () =>
+                        navigate(
+                          `/broadcasts/${encodeURIComponent(record.id)}/edit`,
+                        ),
+                    },
+                  ]
                 : []),
               ...(!isChildFacility && showActions && canApprove(record)
-                ? [{
-                    key: "approve",
-                    icon: <FileCheck size={20} className="facility-broadcasts__approve-icon" />,
-                    tooltip: "Duyệt bản tin",
-                    disabled: loading || actionLoading,
-                    onClick: () => openConfirm("approve", [record.id]),
-                  }]
+                ? [
+                    {
+                      key: "approve",
+                      icon: (
+                        <FileCheck
+                          size={20}
+                          className="facility-broadcasts__approve-icon"
+                        />
+                      ),
+                      tooltip: "Duyệt bản tin",
+                      disabled: loading || actionLoading,
+                      onClick: () => openConfirm("approve", [record.id]),
+                    },
+                  ]
                 : []),
               ...(!isChildFacility && showActions && canReject(record)
-                ? [{
-                    key: "reject",
-                    icon: <ListX size={20} />,
-                    tooltip: "Từ chối duyệt",
-                    danger: true,
-                    disabled: loading || actionLoading,
-                    onClick: () => openConfirm("reject", [record.id]),
-                  }]
+                ? [
+                    {
+                      key: "reject",
+                      icon: <ListX size={20} />,
+                      tooltip: "Từ chối duyệt",
+                      danger: true,
+                      disabled: loading || actionLoading,
+                      onClick: () => openConfirm("reject", [record.id]),
+                    },
+                  ]
                 : []),
               {
                 key: "detail",
@@ -612,22 +699,26 @@ function FacilityBroadcasts({
                   ),
               },
               ...(!isChildFacility && showActions && canPause(record)
-                ? [{
-                    key: "pause",
-                    icon: <ListPauseIcon size={20} />,
-                    tooltip: "Dừng phát",
-                    disabled: loading || actionLoading,
-                    onClick: () => openConfirm("pause", [record.id]),
-                  }]
+                ? [
+                    {
+                      key: "pause",
+                      icon: <ListPauseIcon size={20} />,
+                      tooltip: "Dừng phát",
+                      disabled: loading || actionLoading,
+                      onClick: () => openConfirm("pause", [record.id]),
+                    },
+                  ]
                 : []),
               ...(!isChildFacility && showActions && canResume(record)
-                ? [{
-                    key: "resume",
-                    icon: <ListPlayIcon size={20} />,
-                    tooltip: "Tiếp tục phát",
-                    disabled: loading || actionLoading,
-                    onClick: () => openConfirm("resume", [record.id]),
-                  }]
+                ? [
+                    {
+                      key: "resume",
+                      icon: <ListPlayIcon size={20} />,
+                      tooltip: "Tiếp tục phát",
+                      disabled: loading || actionLoading,
+                      onClick: () => openConfirm("resume", [record.id]),
+                    },
+                  ]
                 : []),
               ...(!isChildFacility && showActions && canCancel(record)
                 ? [
@@ -648,9 +739,10 @@ function FacilityBroadcasts({
     },
   ];
 
-  const selectedBroadcastLabel = actionIds.length === 1
-    ? "Bản tin bạn chọn"
-    : `${actionIds.length} bản tin bạn chọn`;
+  const selectedBroadcastLabel =
+    actionIds.length === 1
+      ? "Bản tin bạn chọn"
+      : `${actionIds.length} bản tin bạn chọn`;
   const confirmationCopy = {
     pause: {
       title: "Xác nhận dừng phát bản tin",
@@ -679,7 +771,8 @@ function FacilityBroadcasts({
     },
   };
   const confirmation = confirmAction ? confirmationCopy[confirmAction] : null;
-  const isPlaybackConfirmation = confirmAction === "pause" || confirmAction === "resume";
+  const isPlaybackConfirmation =
+    confirmAction === "pause" || confirmAction === "resume";
 
   return (
     <div className="facility-broadcasts">
@@ -702,7 +795,10 @@ function FacilityBroadcasts({
                 value={filters.type ?? allFilterOption.value}
                 options={[
                   allFilterOption,
-                  ...Object.entries(typeLabels).map(([value, label]) => ({ value, label })),
+                  ...Object.entries(typeLabels).map(([value, label]) => ({
+                    value,
+                    label,
+                  })),
                 ]}
                 onChange={(value: BroadcastType | "all") =>
                   updateFilters({ type: value === "all" ? undefined : value })
@@ -718,10 +814,15 @@ function FacilityBroadcasts({
                 value={filters.approvalStatus ?? allFilterOption.value}
                 options={[
                   allFilterOption,
-                  ...Object.entries(approvalLabels).map(([value, label]) => ({ value, label })),
+                  ...Object.entries(approvalLabels).map(([value, label]) => ({
+                    value,
+                    label,
+                  })),
                 ]}
                 onChange={(value: ApprovalStatus | "all") =>
-                  updateFilters({ approvalStatus: value === "all" ? undefined : value })
+                  updateFilters({
+                    approvalStatus: value === "all" ? undefined : value,
+                  })
                 }
               />
             </Form.Item>
@@ -734,10 +835,15 @@ function FacilityBroadcasts({
                 value={filters.broadcastStatus ?? allFilterOption.value}
                 options={[
                   allFilterOption,
-                  ...Object.entries(broadcastLabels).map(([value, label]) => ({ value, label })),
+                  ...Object.entries(broadcastLabels).map(([value, label]) => ({
+                    value,
+                    label,
+                  })),
                 ]}
                 onChange={(value: BroadcastStatus | "all") =>
-                  updateFilters({ broadcastStatus: value === "all" ? undefined : value })
+                  updateFilters({
+                    broadcastStatus: value === "all" ? undefined : value,
+                  })
                 }
               />
             </Form.Item>
@@ -750,10 +856,15 @@ function FacilityBroadcasts({
                 value={filters.repeatType ?? allFilterOption.value}
                 options={[
                   allFilterOption,
-                  ...Object.entries(repeatLabels).map(([value, label]) => ({ value, label })),
+                  ...Object.entries(repeatLabels).map(([value, label]) => ({
+                    value,
+                    label,
+                  })),
                 ]}
                 onChange={(value: RepeatType | "all") =>
-                  updateFilters({ repeatType: value === "all" ? undefined : value })
+                  updateFilters({
+                    repeatType: value === "all" ? undefined : value,
+                  })
                 }
               />
             </Form.Item>
@@ -838,7 +949,9 @@ function FacilityBroadcasts({
               },
               {
                 key: "approve",
-                icon: <FileCheck className="facility-broadcasts__approve-icon" />,
+                icon: (
+                  <FileCheck className="facility-broadcasts__approve-icon" />
+                ),
                 tooltip: "Duyệt bản tin",
                 disabled: !canActOnSelection(canApprove),
                 onClick: () => openConfirm("approve", selectedIds),
@@ -859,12 +972,26 @@ function FacilityBroadcasts({
       {/* Popup xác nhận */}
       <AppConfirmModal
         open={confirmAction !== null}
-        type={isPlaybackConfirmation ? "restart" : confirmAction === "approve" ? "success" : "delete"}
+        type={
+          isPlaybackConfirmation
+            ? "restart"
+            : confirmAction === "approve"
+              ? "success"
+              : "delete"
+        }
         showIcon={!isPlaybackConfirmation}
-        icon={confirmAction === "cancel" ? <X size={42} strokeWidth={2} /> : undefined}
+        icon={
+          confirmAction === "cancel" ? (
+            <X size={42} strokeWidth={2} />
+          ) : undefined
+        }
         title={confirmation?.title}
         description={confirmation?.description}
-        className={confirmAction === "approve" || confirmAction === "cancel" ? "broadcast-action-confirm" : undefined}
+        className={
+          confirmAction === "approve" || confirmAction === "cancel"
+            ? "broadcast-action-confirm"
+            : undefined
+        }
         confirmText={confirmation?.confirmText}
         confirmLoading={actionLoading}
         onConfirm={handleConfirm}

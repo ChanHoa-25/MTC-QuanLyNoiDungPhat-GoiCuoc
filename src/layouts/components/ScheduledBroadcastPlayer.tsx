@@ -36,7 +36,7 @@ function isDemoRepeatType(repeatType: string): boolean {
 }
 
 // Nhận dữ liệu BE trả về sau khi duyệt để xác định bản tin và thiết bị cần mô phỏng.
-export function armBroadcastDemo(
+export function armScheduledBroadcast(
   userId: string,
   broadcast: BroadcastDetailResponseDto,
   requestingFacilityId?: string,
@@ -160,7 +160,7 @@ async function getDemoMedia(mediaId: string): Promise<string> {
     media.hlsProcessingStatus !== "Ready" ||
     !media.hlsPlaybackUrl
   ) {
-    throw new Error("Demo chỉ phát video đã duyệt và đã sẵn sàng HLS.");
+    throw new Error("Chỉ phát video đã duyệt và đã sẵn sàng HLS.");
   }
   return media.hlsPlaybackUrl;
 }
@@ -233,7 +233,51 @@ function advanceClip(current: ActiveClip): ActiveClip | null {
     : null;
 }
 
-export default function ScheduledBroadcastDemo({ userId }: { userId: string }) {
+async function fetchDeviceBroadcastSchedule(
+  deviceId: string,
+  broadcastId: string,
+  requestingFacilityId: string | undefined,
+  isCurrent: () => boolean,
+): Promise<BroadcastDetailResponseDto | null> {
+  const today = dateInVietnam(Date.now());
+  // Giữ lịch lặp bắt đầu trước hôm nay để readTodaySlots kiểm tra ngày hiệu lực.
+  const query = {
+    deviceId,
+    requestingFacilityId,
+    startDateTo: `${today}T23:59:59+07:00`,
+    pageSize: 100,
+  };
+
+  let pageIndex = 1;
+  while (isCurrent()) {
+    const page = await broadcastApi.getList({ ...query, pageIndex });
+    if (!isCurrent()) return null;
+
+    if (page.items.some((item) => item.id === broadcastId)) {
+      return broadcastApi.getById(broadcastId, requestingFacilityId);
+    }
+    if (pageIndex >= page.totalPages) return null;
+    pageIndex += 1;
+  }
+  return null;
+}
+
+function findNextSlot(
+  broadcast: BroadcastDetailResponseDto,
+  deviceId: string,
+  now: number,
+) {
+  const [slot] = readTodaySlots(broadcast, deviceId)
+    .filter((item) => item.startsAt >= now)
+    .sort((a, b) => a.startsAt - b.startsAt);
+  return slot;
+}
+
+export default function ScheduledBroadcastPlayer({
+  userId,
+}: {
+  userId: string;
+}) {
   const [status, setStatus] = useState("");
   const [clip, setClip] = useState<ActiveClip | null>(null);
 
@@ -257,39 +301,17 @@ export default function ScheduledBroadcastDemo({ userId }: { userId: string }) {
       setStatus("Đang tải lịch của thiết bị…");
 
       try {
-        const today = dateInVietnam(Date.now());
-        const query = {
+        const broadcast = await fetchDeviceBroadcastSchedule(
           deviceId,
+          broadcastId,
           requestingFacilityId,
-          startDateTo: `${today}T23:59:59+07:00`,
-          pageSize: 100,
-        };
-
-        // Lấy lịch theo thiết bị rồi tìm đúng bản tin vừa duyệt, kể cả ở trang sau.
-        let pageIndex = 1;
-        let page = await broadcastApi.getList({ ...query, pageIndex });
-        let found = page.items.some((item) => item.id === broadcastId);
-
-        while (
-          !found &&
-          request === generation &&
-          pageIndex < page.totalPages
-        ) {
-          pageIndex += 1;
-          page = await broadcastApi.getList({ ...query, pageIndex });
-          found = page.items.some((item) => item.id === broadcastId);
-        }
+          () => request === generation,
+        );
         if (request !== generation) return;
 
-        const broadcast = found
-          ? await broadcastApi.getById(broadcastId, requestingFacilityId)
-          : null;
-        const now = Date.now();
-        const slots = broadcast ? readTodaySlots(broadcast, deviceId) : [];
-        const [slot] = slots
-          .filter((item) => item.startsAt >= now)
-          .sort((a, b) => a.startsAt - b.startsAt);
-        if (request !== generation) return;
+        const slot = broadcast
+          ? findNextSlot(broadcast, deviceId, Date.now())
+          : undefined;
 
         if (!slot || slot.startsAt < Date.now()) {
           setStatus("Thiết bị chưa có lịch demo sắp tới hôm nay.");
