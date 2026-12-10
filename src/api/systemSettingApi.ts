@@ -1,9 +1,14 @@
 import axiosInstance from "./axiosInstance";
 import type { ApiResponse } from "../types/api.types";
 
-export interface OrganizationBroadcastSettingDto {
+interface UpdateOrganizationBroadcastSettingDto {
   broadcastMode: string;
   timezone: string;
+}
+
+export interface OrganizationBroadcastSettingDto extends UpdateOrganizationBroadcastSettingDto {
+  organizationId: string;
+  canEdit: boolean;
 }
 
 export interface UserPersonalSettingDto {
@@ -79,16 +84,18 @@ export const systemSettingApi = {
   // Cập nhật cấu hình chế độ phát và múi giờ của tổ chức
   updateBroadcastSetting: async (
     organizationId: string,
-    dto: OrganizationBroadcastSettingDto,
-  ): Promise<void> => {
-    const response = await axiosInstance.put<ApiResponse<unknown>>(
+    dto: UpdateOrganizationBroadcastSettingDto,
+  ): Promise<OrganizationBroadcastSettingDto> => {
+    const response = await axiosInstance.put<ApiResponse<OrganizationBroadcastSettingDto>>(
       `/SystemSettings/organization/${encodeURIComponent(
         organizationId,
       )}/broadcast-mode`,
       dto,
     );
 
-    checkResult(response.data);
+    const data = checkResult(response.data);
+    if (!data) throw new Error("Máy chủ chưa trả về thiết lập đã lưu.");
+    return data;
   },
 
   // Lấy cấu hình cá nhân theo UserId

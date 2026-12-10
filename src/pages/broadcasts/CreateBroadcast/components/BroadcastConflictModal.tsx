@@ -23,6 +23,7 @@ import "./BroadcastConflictModal.css";
 interface BroadcastConflictModalProps {
   conflict: ConflictCheckResultDto;
   facilityId: string;
+  isPriority: boolean;
   onClose: () => void;
   onRefresh: () => Promise<void>;
   onOverwrite: () => Promise<void>;
@@ -85,6 +86,7 @@ const getMatchingSchedule = (
 function BroadcastConflictModal({
   conflict,
   facilityId,
+  isPriority,
   onClose,
   onRefresh,
   onOverwrite,
@@ -179,10 +181,8 @@ function BroadcastConflictModal({
     );
   });
 
-  const canOverwrite =
-    !needsRefresh &&
+  const conflictsOnlyWithChildFacilities =
     currentData !== null &&
-    rows.length > 0 &&
     rows.every((row) => {
       const creatorFacilityId = currentData.details.get(
         row.broadcastId,
@@ -193,6 +193,11 @@ function BroadcastConflictModal({
         currentData.childFacilityIds.has(creatorFacilityId)
       );
     });
+
+  const canOverwrite =
+    !needsRefresh &&
+    rows.length > 0 &&
+    (isPriority || conflictsOnlyWithChildFacilities);
 
   const refresh = async () => {
     setBusy(true);
